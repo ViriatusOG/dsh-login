@@ -1,3 +1,705 @@
+## 0.3.22 (2026-12-04) — 发布 issue #13 修复：raw 上传路由按 sessionId 归属放行
+
+**起因**：[issue #13](https://github.com/islibaodong/dsh-login/issues/13) 普通用户上传文件 403。
+复核结论（逐条成立）：浏览器 File/Blob 上传走 raw `POST /api/session/uploadFileBinary?sessionId=…`
+（`application/octet-stream`），只有 `Uint8Array` 才走 `fileUploads.upload` RPC；wall 把该 URL 规范化成
+`session.uploadFileBinary`，而 `USER_ALLOWED` 只有 RPC 名 → 普通用户被拒，二进制 body 读不出 `rpcId`
+→ 回退 plain 403；admin 在 admin 分支 `next()`，不受影响；上游 `handleFileUploadHttp` 经
+`resolveAgent(sessionId)` 接受**任意** sessionId，没有归属校验——所以单纯加白名单会开出跨用户写。
+
+**修复**：
+- 新增 `src/raw-routes.ts`（`RAW_ROUTES` + `matchRawRoute`，目前一条 `POST /api/session/uploadFileBinary`，
+  `ownership: 'sessionId-query'`；与 `WIRE_SURFACE` 保持不相交）。
+- `src/api-bridge-auth.ts`：在 wire allow-list **之前**处理 raw 路由——`ownership.lookup(raw.sessionId)
+  === user.username` 才 `next()`，否则 403 JSON `forbidden`；缺 sessionId → 400 `invalid-arguments`。
+  不使用 `quietDenials`（raw 请求没有 rpcId），admin 分支不变，raw 路径不再触发 `onUnknownMethod` 改名告警。
+- GET raw 路由（`/api/file`、plugin detail-file、session-log export 等）**仍是未授权状态**（wall 只在
+  POST 上做身份/归属），已在 `src/raw-routes.ts` 头部与文档中列为单独的审计项。
+
+**测试**：`tests/raw-routes.spec.ts`（匹配矩阵、wire/allow-list 不相交、安装包 `lib/client.js` 漂移雷达）+
+`tests/api-bridge-auth.spec.ts` raw 上传 5 例（自己/他人/缺参/admin/告警静默）。全量：
+**25 files / 325 tests green**（+10）；`npm run build`、`npm run verify:imports` 通过。
+
+**文档**：`docs/issue-13-upload-403.md`（核实表 + 修复 + 手工复现步骤）；README 两处 seam 描述；
+`.claude/rules/modules.md` 新增 api-bridge-auth / raw-routes / bridge-list-filter 条目并标注
+`connection.ts` 章节已过时。版本号 0.3.22，已发布到 npm（README 两版同步更新）。
+
+## 2026-12-04 (scheduled watch) — no new DSH release after 0.2.3-alpha.3; issue #13 fix released as 0.3.22 (25/325); wire 299 re-verified; no new adaptation
+
+- Trigger: scheduled `0 12 * * *` Asia/Shanghai watch (ran `2026-12-04T04:00:00.002Z` / `12:00:00 +0800`).
+- Detection (three channels, unchanged since the 11-28 alpha.3 release):
+  - Git: `git fetch --tags --prune` succeeded; newest tag **`dsh-v0.2.3-alpha.3`** → `841f76d3c5`
+    (tag date `2026-11-28 19:40:37 +0800`); authoritative `git ls-remote origin refs/heads/master` =
+    **`841f76d3c5`** — 0 commits past the tag. Local checkout remains detached at
+    **`dsh-v0.2.3-alpha.2`** → `4b399c39a6`; the alpha.3 worktree `E:\code\deepseek-harness-wt-023a1`
+    is still at `841f76d3c5`.
+  - npm: `@deepseek-ai/dsh` `alpha` = **0.2.3-alpha.3** (published `2026-11-28T12:35:25.749Z`);
+    `latest` = `next` = **0.2.2-rc.5** unchanged. `@islibaodong/dsh-login` `latest` = **0.3.21**
+    (published `2026-11-30T04:20:40.984Z`).
+  - Live: the running dev GUI at **127.0.0.1:3080** (DSH 0.2.3-alpha.2 tree, dsh-login linked from
+    this repo) still shows the wall — `/` **302**, `/login` **200**, anonymous
+    `/api/auth/capabilities` and `/api/auth/me` **401**.
+- Multi-user: unchanged — `PrincipalMap` declares owner only (`packages/typert/protocol/src/types.ts:455`),
+  narrow grep over `packages apps` still yields exactly 2 informational hits, and dsh-login users still
+  arrive as owner Peers. No adaptation required.
+- Action: released **0.3.22** — the issue #13 raw-upload fix is the only delta over 0.3.21 (wire surface
+  and seam shapes byte-identical at 0.2.3-alpha.3; `dist/client.js` unchanged). Suite **25 files / 325
+  tests** green; `npm run build` + `npm run verify:imports` pass; README.md / README.zh.md current-release
+  paragraphs, compat tables and project-structure counts updated (plus stale 146/264 and 117 counts fixed
+  to 149/299 and 149, and the missing closing fence in README.zh.md).
+
+## 2026-12-03 (scheduled watch) — no new DSH release after 0.2.3-alpha.3; 0.3.21 stays current; wire 299 and 24/315 re-verified; no adaptation, no publish
+
+- Trigger: scheduled `0 12 * * *` Asia/Shanghai watch (ran 2026-12-03T04:00:01.145Z / 12:00:01 +0800).
+- Detection (three channels, all unchanged since the 11-28 alpha.3 release):
+  - Git: `git fetch --tags --prune` succeeded; newest tag **`dsh-v0.2.3-alpha.3`** →
+    `841f76d3c5` (tag/commit date `2026-11-28 19:40:37 +0800`); authoritative
+    `git ls-remote origin refs/heads/master` = **`841f76d3c5`** — **0 commits past the tag**, so no
+    unreleased movement either. Local checkout remains detached at **`dsh-v0.2.3-alpha.2`** →
+    `4b399c39a6` (`apps/cli` version `0.2.3-alpha.2`); the alpha.3 worktree
+    `E:\code\deepseek-harness-wt-023a1` is still at `841f76d3c5` (version `0.2.3-alpha.3`).
+  - npm: `@deepseek-ai/dsh` `alpha` = **0.2.3-alpha.3** (published
+    `2026-11-28T12:35:25.749Z`, packument `modified` `2026-11-28T12:35:25.945Z`); `latest` = `next` =
+    **0.2.2-rc.5** unchanged. `@islibaodong/dsh-login` `latest` = **0.3.21** (published
+    `2026-11-30T04:20:40.984Z`).
+  - GitHub releases API (`deepseek-ai/deepseek-harness`): newest still **`dsh-v0.2.3-alpha.3`**
+    (prerelease, `2026-11-28T12:36:49Z`).
+  - dsh-login repo: local `master` == `origin/master` == **`c8aedae`**, working tree clean; newest
+    release tag **`v0.3.21`** → `3a59b0e` (pushed to origin).
+- **Local runtime unchanged** (alpha.2 dev tree, same files the 12-01/12-02 watches verified):
+  `E:\code\deepseek-harness` is still detached at **`dsh-v0.2.3-alpha.2`** → `4b399c39a6`; the
+  `dsh web` server at **127.0.0.1:3080** is PID **4284** (started `2026-11-30 10:47:41`); the shared
+  profile install (`~/.dsh/profiles/node_modules`) carries `@deepseek-ai/dsh` **0.2.3-alpha.2** while
+  `profiles/web` mounts this repo as **`@islibaodong/dsh-login` 0.3.21** (`link:E:/code/dsh-login`).
+  Live health: `/` → **302 `/login`**, `/login` → **200**, anonymous `/api/auth/capabilities` and
+  `/api/auth/me` → **401**.
+- Drift radar (alpha.3 worktree `E:\code\deepseek-harness-wt-023a1`, tag `841f76d3c5`):
+  `node scripts/dump-wire-surface.mjs --checkout … --version 0.2.3-alpha.3` → **299 methods**; the
+  regenerated `tests/fixtures/wire-surface.json` is **byte-identical** (SHA-256
+  `32A636D4…B9659DD` before and after, fixture path git-clean), i.e. the vendored classification still
+  matches the tag exactly (`added []` / `removed []`). Buckets stay **149 user / 149 admin / 1
+  host-internal**, pinned by `tests/wire-surface.spec.ts:74-75,83`.
+- Verification: `vitest run` **24 files / 315 tests green**, exit 0, Node **24.22.3**
+  (`D:\NVM\nvm\v24.22.3`, PATH-prepended), started 2026-12-03 12:08:03 +0800 (5.89 s).
+- Multi-user / RBAC: unchanged at alpha.3 (no newer tree exists). Narrow grep (case-insensitive)
+  `multi.?user|multiuser|role.?based|\bRBAC\b` over `packages apps` = **exactly 2 informational hits**
+  — `packages/api/remote-access/README.md:2` (method-level policy for **non-owner** Peers) and the
+  NSIS `initMultiUser` macro at
+  `apps/desktop/scripts/windows-directory-installer.mjs:109`. `PrincipalMap` still declares
+  **owner only** (`packages/typert/protocol/src/types.ts:455`, entry at `:457`); the only production
+  augmentation remains LiveShare `share-viewer`
+  (`packages/experimental/liveshare/src/host/viewer-principal.ts:19`). No account store, login, role
+  field or identity UI. Whole-UI role gating stays **feasible in-plugin and already shipped**
+  (`uiRoleGate`, package-level deny-list on the served `__DSH_BOOT__` graph; presentation-only, the
+  `/api` allow-list is the real boundary). Graduating to upstream **resource-level** policy still
+  needs a non-owner principal kind minted at Peer creation — an upstream change. Evaluation refreshed
+  in [`docs/role-based-ui-gating.md`](docs/role-based-ui-gating.md) §5 (2026-12-03 entry).
+- README / README.zh.md verified current (**0.3.21 / alpha.3 / 24 files 315 tests / wire 299 /
+  149-149-1**, live npm alpha.3 boot paragraph, compat row 0.3.21) — no edit needed, since nothing
+  changed and nothing was released.
+- **Conclusion: no new DSH version after 0.2.3-alpha.3 (already adapted + released as 0.3.21) →
+  no adaptation, no version bump, no npm publish (`.env` token untouched). Docs-only commit (this
+  entry + the 2026-12-03 role-gating re-check).**
+
+## 2026-12-02 (scheduled watch) — no new DSH release after 0.2.3-alpha.3; 0.3.21 stays current; wire 299 re-verified; no adaptation, no publish
+
+- Trigger: scheduled `0 12 * * *` Asia/Shanghai watch (ran 2026-12-02T04:00:00.002Z / 12:00 +0800).
+- Detection (three channels, all unchanged since the 11-30 alpha.3 release):
+  - Git: `git fetch --tags --prune` succeeded; newest tag **`dsh-v0.2.3-alpha.3`** → `841f76d3c5`
+    (tag/commit date `2026-11-28 19:40:37 +0800`); authoritative
+    `git ls-remote origin refs/heads/master` = **`841f76d3c5`** — **0 commits past the tag**, so no
+    unreleased movement either. Local checkout remains detached at **`dsh-v0.2.3-alpha.2`** →
+    `4b399c39a6`.
+  - npm: `@deepseek-ai/dsh` `alpha` = **0.2.3-alpha.3** (published
+    `2026-11-28T12:35:25.749Z`, packument `modified` `2026-11-28T12:35:41.749Z`); `latest` = `next` =
+    **0.2.2-rc.5** unchanged. `@islibaodong/dsh-login` `latest` = **0.3.21** (published
+    `2026-11-30T04:20:40.984Z`, npm `gitHead` = `3a59b0e`, i.e. the released commit).
+  - GitHub releases API (`deepseek-ai/deepseek-harness`): newest still **`dsh-v0.2.3-alpha.3`**
+    (prerelease, `2026-11-28T12:36:49Z`).
+  - dsh-login repo: local `master` == `origin/master` == **`5bd294f`**, working tree clean; newest
+    release tag **`v0.3.21`** → `3a59b0e` (pushed to origin).
+- **Local runtime unchanged** (alpha.2 dev tree, exactly as the 11-27/11-30/12-01 watches left it):
+  `E:\code\deepseek-harness` is still detached at **`dsh-v0.2.3-alpha.2`** → `4b399c39a6` (root +
+  `apps/cli` package.json `0.2.3-alpha.2`); the `dsh web` server (`pnpm dsh web`, PID **27220**) serves
+  the GUI at **127.0.0.1:3080**, and the shared profile install (`~/.dsh/profiles/node_modules`)
+  carries `@deepseek-ai/dsh` **0.2.3-alpha.2** while `profiles/web` mounts this repo as
+  **`@islibaodong/dsh-login` 0.3.21** (`link:E:/code/dsh-login`). Live health: `/` → **302 `/login`**,
+  `/login` → **200**, anonymous `/api/auth/capabilities` and `/api/auth/me` → **401**. The alpha.3
+  adaptation was verified on the **real npm alpha.3 runtime** on 11-30 and was not re-run today; the
+  running dev tree was deliberately not moved/restarted (same reasoning as the 12-01 watch — the
+  scheduler session itself runs on this GUI).
+- Drift radar (alpha.3 worktree `E:\code\deepseek-harness-wt-023a1`, tag `841f76d3c5`):
+  `node scripts/dump-wire-surface.mjs --checkout … --version 0.2.3-alpha.3` → **299 methods**; the
+  regenerated `tests/fixtures/wire-surface.json` is **byte-identical** (SHA-256
+  `32A636D4…B9659DD` before and after), i.e. the vendored classification still matches the tag
+  exactly (`added []` / `removed []`). Buckets stay **149 user / 149 admin / 1 host-internal**.
+- Verification: `vitest run` **24 files / 315 tests green**, exit 0, Node **24.22.3**
+  (`D:\NVM\nvm\v24.22.3`, PATH-prepended), started 2026-12-02 12:03:02 +0800 (7.03 s).
+- Multi-user / RBAC: unchanged at alpha.3 (no newer tree exists). Narrow grep (case-insensitive)
+  `multi.?user|multiuser|role.?based|\bRBAC\b` over `packages apps` = **exactly 2 informational hits**
+  — `packages/api/remote-access/README.md:2` (method-level policy for **non-owner** Peers) and the
+  NSIS `initMultiUser` macro at
+  `apps/desktop/scripts/windows-directory-installer.mjs:109`. `PrincipalMap` still declares
+  **owner only** (`packages/typert/protocol/src/types.ts:455`, entry at `:457`); the only production
+  augmentation remains LiveShare `share-viewer`
+  (`packages/experimental/liveshare/src/host/viewer-principal.ts:19`). No account store, login, role
+  field or identity UI. Whole-UI role gating stays **feasible in-plugin and already shipped**
+  (`uiRoleGate`, package-level deny-list on the served `__DSH_BOOT__` graph; presentation-only, the
+  `/api` allow-list is the real boundary). Graduating to upstream **resource-level** policy still
+  needs a non-owner principal kind minted at Peer creation — an upstream change. Evaluation refreshed
+  in [`docs/role-based-ui-gating.md`](docs/role-based-ui-gating.md) §5 (2026-12-02 entry).
+- README / README.zh.md verified current (**0.3.21 / alpha.3 / 24 files 315 tests / wire 299 /
+  149-149-1**, live npm alpha.3 boot paragraph, compat row 0.3.21) — no edit needed, since nothing
+  changed and nothing was released.
+- **Conclusion: no new DSH version after 0.2.3-alpha.3 (already adapted + released as 0.3.21) →
+  no adaptation, no version bump, no npm publish (`.env` token untouched). Docs-only commit (this
+  entry + the 2026-12-02 role-gating re-check).**
+
+## 2026-12-01 (scheduled watch) — no new DSH release after 0.2.3-alpha.3; 0.3.21 stays current; wire 299 re-verified; no adaptation, no publish
+
+- Trigger: scheduled `0 12 * * *` Asia/Shanghai watch (ran 2026-12-01T04:00:00.011Z / 12:00 +0800).
+- Detection (three channels, all unchanged since the 11-30 alpha.3 release):
+  - Git: `git fetch --tags` succeeded; newest tag **`dsh-v0.2.3-alpha.3`** → `841f76d3c5`
+    (tag/commit date `2026-11-28 19:40:37 +0800`); authoritative
+    `git ls-remote origin refs/heads/master` = **`841f76d3c5`** — **0 commits past the tag**, so no
+    unreleased movement either.
+  - npm: `@deepseek-ai/dsh` `alpha` = **0.2.3-alpha.3** (published
+    `2026-11-28T12:35:25.749Z`, packument `modified` `2026-11-28T12:35:41.749Z`); `latest` = `next` =
+    **0.2.2-rc.5** unchanged. `@islibaodong/dsh-login` `latest` = **0.3.21** (published
+    `2026-11-30T04:20:40.984Z`, npm `gitHead` = `3a59b0e`, i.e. the released commit).
+  - GitHub releases API (`deepseek-ai/deepseek-harness`): newest still **`dsh-v0.2.3-alpha.3`**
+    (prerelease, `2026-11-28T12:36:49Z`).
+  - dsh-login repo: local `master` == `origin/master` == **`3a59b0e`**, working tree clean; newest
+    release tag **`v0.3.21`** → `3a59b0e` (pushed to origin).
+- **Local runtime unchanged** (alpha.2 dev tree, exactly as the 11-27/11-30 watches left it):
+  `E:\code\deepseek-harness` is still detached at **`dsh-v0.2.3-alpha.2`** → `4b399c39a6` (root +
+  `apps/cli` package.json `0.2.3-alpha.2`); the `dsh web` server (`pnpm dsh web`, PID **27220**)
+  serves the GUI at **127.0.0.1:3080**, and the shared profile install
+  (`~/.dsh/profiles/node_modules`) carries `@deepseek-ai/dsh` **0.2.3-alpha.2** while
+  `profiles/web` mounts this repo as **`@islibaodong/dsh-login` 0.3.21**
+  (`link:E:/code/dsh-login`). Live health: `/` → **302 `/login`**, `/login` → **200**, anonymous
+  `/api/auth/capabilities` → **401**. The alpha.3 adaptation was verified on the **real npm alpha.3
+  runtime** on 11-30 and was not re-run today; the running dev tree was deliberately not
+  moved/restarted (same reasoning as the 11-30 watch — the scheduler session itself runs on this
+  GUI).
+- Drift radar (alpha.3 worktree `E:\code\deepseek-harness-wt-023a1`, tag `841f76d3c5`):
+  `node scripts/dump-wire-surface.mjs --checkout … --version 0.2.3-alpha.3` → **299 methods**;
+  the regenerated `tests/fixtures/wire-surface.json` is **byte-identical** (SHA-256
+  `32A636D4…B9659DD` before and after), i.e. the vendored classification still matches the tag
+  exactly (`added []` / `removed []`). Buckets stay **149 user / 149 admin / 1 host-internal**.
+- Verification: `vitest run` **24 files / 315 tests green**, exit 0, Node **24.22.3**
+  (`D:\NVM\nvm\v24.22.3`, PATH-prepended), started 2026-12-01 12:06:25 +0800 (9.12 s).
+- Multi-user / RBAC: unchanged at alpha.3 (no newer tree exists). Narrow grep
+  `multi.?user|multiuser|role.?based|\bRBAC\b` over `packages apps` = **exactly 2 informational
+  hits** — `packages/api/remote-access/README.md:2` (method-level policy for **non-owner** Peers)
+  and the NSIS `initMultiUser` macro at
+  `apps/desktop/scripts/windows-directory-installer.mjs:109`. `PrincipalMap` still declares
+  **owner only** (`packages/typert/protocol/src/types.ts:455`, entry at `:457`); the only production
+  augmentation remains LiveShare `share-viewer`
+  (`packages/experimental/liveshare/src/host/viewer-principal.ts:19`). No account store, login, role
+  field or identity UI. Whole-UI role gating stays **feasible in-plugin and already shipped**
+  (`uiRoleGate`, package-level deny-list on the served `__DSH_BOOT__` graph; presentation-only, the
+  `/api` allow-list is the real boundary). Graduating to upstream **resource-level** policy still
+  needs a non-owner principal kind minted at Peer creation — an upstream change. Evaluation refreshed
+  in [`docs/role-based-ui-gating.md`](docs/role-based-ui-gating.md) §5 (2026-12-01 entry).
+- README / README.zh.md verified current (**0.3.21 / alpha.3 / 24 files 315 tests / wire 299 /
+  149-149-1**, live npm alpha.3 boot paragraph, compat row 0.3.21) — no edit needed, since nothing
+  changed and nothing was released.
+- **Conclusion: no new DSH version after 0.2.3-alpha.3 (already adapted + released as 0.3.21) →
+  no adaptation, no version bump, no npm publish (`.env` token untouched). Docs-only commit (this
+  entry + the 2026-12-01 role-gating re-check).**
+
+## 2026-11-30 (scheduled watch) — DSH 0.2.3-alpha.3 released (first feature release on the line); adapted + released as dsh-login 0.3.21
+
+- Trigger: scheduled `0 12 * * *` Asia/Shanghai watch (ran 2026-11-30T04:00:00.003Z / 12:00 +0800).
+- Detection (2026-11-30, all channels agree a new alpha exists):
+  - Git: `git fetch --all --tags --prune`; newest tag **`dsh-v0.2.3-alpha.3`** → **`841f76d3c5`**
+    (release merge of PR #9462, commit `2026-11-28 19:40:37 +0800`); previous newest
+    `dsh-v0.2.3-alpha.2` → `4b399c39a6`. **1150 commits** between the tags.
+  - npm (no-cache packument): `@deepseek-ai/dsh` `alpha` = **0.2.3-alpha.3**, published
+    **`2026-11-28T12:35:25.749Z`**; `latest` = `next` = **0.2.2-rc.5** unchanged. Engines unchanged
+    (`^24.22.3 || >=26.13.1`). `@islibaodong/dsh-login` `latest` = **0.3.20** (0.3.21 not yet).
+  - GitHub releases API (`deepseek-ai/deepseek-harness`): **`dsh-v0.2.3-alpha.3`** prerelease,
+    published `2026-11-28T12:36:49Z`.
+  - dsh-login repo: `master` at `a765350` (docs watch commit), up to date with `origin/master`,
+    **working tree dirty with an unfinished 2026-11-29 alpha.3 adaptation** (package.json 0.3.21,
+    src/api-filter.ts + src/capabilities.ts, fixture 299, spec 149/149/1, rebuilt dist) — that run
+    never wrote docs, committed, tagged or published.
+- What alpha.3 is: a **feature release**, not a re-pin — Office native preview (16 `officePreview`),
+  experimental read-aloud/TTS (5 `readAloud`), IM messaging, voice input, plugins **connectors** tab
+  (4 `connectors`), review/forge writes (`forgePanel.review*`, `hostReadiness`, `localWrite`,
+  `setAutoMerge`), `frameForwarding` (2), `liveshareShares.reconnect`, `subagents.selectModelByUser`;
+  vendor bump to **cordis 4.2.0-alpha.2 / schemastery 3.20.0-alpha.2 / loader 1.2.0-alpha.2**
+  (`d26338f662`, `dd5516e9b6`); client loads `ui-slots`/`ui-primitives`/`ui-dockkit` as
+  **immediately dynamic plugins** (`#9451`). No non-owner access-layer change: gateway +
+  remote-access diff is 11 files / **+52 −14**, refactor + tests only.
+- Wire surface **264 → 299** (+35 / −0), re-cut to **149 user / 149 admin / 1 host-internal**:
+  - admin: `officePreview` 16 (documentId handles not peer-bound upstream → cross-user read risk),
+    `readAloud` 5 (host TTS credentials/quota), `connectors` 4 (instance MCP registry; also new
+    admin two-segment domain), `frameForwarding` 2, `liveshareShares.reconnect` 1,
+    `forgePanel.hostReadiness` / `reviewActivity` / `reviewComment` / `reviewSetAutoMerge` 4;
+  - user: `forgePanel.localWrite` / `forgePanel.setAutoMerge` (session-scoped) and
+    `subagents.selectModelByUser` 1 (caller's own child Session).
+  `tests/fixtures/wire-surface.json` rebuilt at `dshVersion 0.2.3-alpha.3`; independent dump from
+  worktree `E:\code\deepseek-harness-wt-023a1` at the tag (48 built typert d.ts) = **299 == 299**,
+  `added []` `removed []`.
+- Verification on the **real npm alpha.3** runtime (Node 24.22.3, scratch `DSH_HOME`, port 52136):
+  `npm install` 0.2.3-alpha.3 in-repo (371 packages changed, cordis 4.2.0-alpha.2,
+  schemastery 3.20.0-alpha.2); `vitest run` **24 files / 315 tests green** (5.87 s); build host
+  `dist/index.js` 134,408 B, `dist/client.js` **byte-identical** (51,830 B); anonymous `/` →
+  **302 `/login`**, `/login` **200**, anonymous `/api` **401**, `/?token=bogus` **401**; owner
+  **298 methods / 52 domains / 17 uiPlugins** vs alice **149 / 31 / 1**, alice `403` on
+  `/api/auth/admin/users`; boot graph `release=0.2.3-alpha.3` rev `9a3390c1a6ca`, 88 entries /
+  3 batches, login entry `rev=e8fa8b4203fa` injecting settings + locale (`immediately: true`),
+  bundle **200** (51,909 B). UI gate applied to the live graph preserves shape and hides a
+  synthetic admin id (core + login entries kept).
+- Multi-user / RBAC: **still no native multi-user**. Narrow grep over `packages apps` at
+  `841f76d3c5` = **exactly 2 informational hits** (`packages/api/remote-access/README.md:2`, NSIS
+  `initMultiUser`); `PrincipalMap` **owner only** (`packages/typert/protocol/src/types.ts:455`); only
+  production augmentation is Liveshare `share-viewer`
+  (`packages/experimental/liveshare/src/host/viewer-principal.ts:17`). The generic non-owner
+  `remoteAccess` seam (`registerPolicy`/`decide`/`snapshotFor`, owner bypass, per-Peer
+  `__DSH_REMOTE_ACCESS__` snapshot) is unchanged by alpha.3; dsh-login users remain **owner Peers**,
+  so upstream `whenAccess` cannot separate them. Whole-UI role gating stays **feasible in-plugin and
+  already shipped** (`uiRoleGate`, package-level deny-list on the served boot graph, presentation-only,
+  `/api` allow-list is the real boundary); verified on the new immediate-dynamic graph. Evaluation
+  refreshed in [`docs/role-based-ui-gating.md`](docs/role-based-ui-gating.md) §5 (2026-11-30 entry).
+- Released as **0.3.21**: package.json bump + classifier + fixture + spec, `docs/adapt-dsh-0.2.3-alpha.3.md`,
+  README + README.zh status/table, changelog; suite 315, wire 299 (149/149/1), live npm alpha.3 boot
+  verified; tag `v0.3.21`, GitHub release, npm publish.
+
+
+## 2026-11-27 (scheduled watch) — fourth consecutive watch without a new DSH release (alpha.2 still newest); 0.3.20 stays current; local checkout/runtime now on the alpha.2 tag; no adaptation, no publish
+
+- Trigger: scheduled `0 12 * * *` Asia/Shanghai watch (ran 2026-11-27T04:00:00.010Z / 12:00 +0800).
+- Detection (three channels, all unchanged since 2026-11-22):
+  - Git: `git fetch --all --tags --prune` succeeded; newest tag **`dsh-v0.2.3-alpha.2`** → `4b399c39a6`;
+    authoritative `git ls-remote origin refs/heads/master` = **`4b399c39a6`** (0 commits past the tag,
+    i.e. no unreleased movement either).
+  - npm (no-cache packument): `@deepseek-ai/dsh` `alpha` = **0.2.3-alpha.2** (published
+    `2026-11-22T09:57:12.419Z`, packument `modified` `2026-11-22T09:57:12.602Z`), `latest` = `next` =
+    **0.2.2-rc.5**. `@islibaodong/dsh-login` `latest` = **0.3.20** (published
+    `2026-11-23T04:32:23.218Z`, packument `modified` `04:32:23.410Z`).
+  - GitHub releases API (`deepseek-ai/deepseek-harness`): newest still **`dsh-v0.2.3-alpha.2`**
+    (prerelease, `2026-11-22T11:00:39Z`).
+  - dsh-login repo: local `master` == `origin/master` == **`03726b0`**, working tree clean; newest
+    release tag is still **`v0.3.20`**.
+- **Local runtime moved onto the tag (first change in state since 11-22):** the harness checkout
+  `E:\code\deepseek-harness` is no longer detached at rc.5 — reflog shows
+  `9c2670d3bc → 4b399c39a6` at **2026-11-26 19:47:48 +0800**, and the `dsh web` dev server was
+  restarted at **19:56:09/10** (PID 40804 → child 34652), so the running GUI at **127.0.0.1:3080**
+  now serves the **alpha.2 tag tree** (root + `apps/cli` package.json `0.2.3-alpha.2`, `lib/` built)
+  with dsh-login link-mounted from this repo. Live health: `/` → **302 `/login`**, `/login` →
+  **200** (15,946 bytes), anonymous `/api/auth/capabilities` → **401** `{"error":"authentication required"}`
+  — 0.3.20's root-route hook is hence verified **live on alpha.2** (until 11-26 the GUI
+  ran the rc.5 dev tree, where that hook was only exercised by tests).
+- Drift radar: with the main checkout now exactly at the tag and `lib/` built, the live cross-check
+  actually ran (no generation-guard skip): `enumerateWireSurface('E:/code/deepseek-harness')` =
+  **264 == 264**, `added []` `removed []` (fixture `dshVersion 0.2.3-alpha.2`; buckets stay
+  **146 user / 117 admin / 1 host-internal**).
+- Verification: `vitest run` **24 files / 315 tests green**, exit 0, Node **24.22.3**
+  (`D:\NVM\nvm\v24.22.3`, PATH-prepended; the system default is still 24.20.0, below alpha.2's
+  floor), started 2026-11-27 12:01:59 +0800 (6.63 s), with `DSH_HARNESS_CHECKOUT=E:\code\deepseek-harness`.
+- Multi-user / RBAC: unchanged at the tag. `git grep -nEi 'multi.?user|multiuser|role.?based|\brbac\b'
+  4b399c39a6 -- packages apps` = **exactly 2 informational hits** —
+  `packages/api/remote-access/README.md:2` (method-level policy for **non-owner** Peers) and the NSIS
+  `initMultiUser` macro at `apps/desktop/scripts/windows-directory-installer.mjs:109`. `PrincipalMap`
+  still declares **owner only** (`packages/typert/protocol/src/types.ts:455`); no account store,
+  login, role field or identity UI. Whole-UI role gating stays **feasible in-plugin without upstream
+  changes** (≈1–2 days; one shared role policy feeding `uiRoleGate`, the `graphFor` wrapper and the
+  wire allow-list) — evaluation refreshed in
+  [`docs/role-based-ui-gating.md`](docs/role-based-ui-gating.md) §5.
+- README / README.zh.md verified current (0.3.20 / alpha.2 / 24 files 315 tests / wire 264 /
+  root-route paragraph + compat row in both languages) — no edit needed, since nothing changed and
+  nothing was released.
+- **Conclusion: no new DSH version after 0.2.3-alpha.2 (already adapted + released as 0.3.20) →
+  no adaptation, no version bump, no npm publish (`.env` token untouched). Docs-only commit (this
+  entry + the 2026-11-27 role-gating re-check).**
+
+## 2026-11-26 (release bookkeeping) — `v0.1.0` tag backfilled; GitHub Releases caught up through 0.3.20 (Latest)
+
+- **`v0.1.0` was the only published npm version without a git tag.** npm's `gitHead` for
+  `@islibaodong/dsh-login@0.1.0` (published `2026-08-27T02:01:10.450Z`) is
+  `3949b67ebc5297f489bc247c414f57cca2498f86` — `chore: add repository + files fields for npm
+  publishing`, the commit right before the first publication. Created an annotated tag at that
+  exact commit (tag object `05376588acc134bd9552ec5bbbb0e8ccf9266441`, peeled commit `3949b67`),
+  so the tag names the source that was actually published.
+- **GitHub Releases had stopped at `v0.3.18`.** The 2026-11-17 backfill left "all 25 tags carry a
+  release", but the 11-22 and 11-23 releases (`v0.3.19` / `v0.3.20`) never got one, so the repo's
+  Latest badge still said 0.3.18 while npm and the README said 0.3.20. Created releases for
+  `v0.3.19`, `v0.3.20` (English bodies derived from the 11-22/11-23 changelog entries and
+  `docs/adapt-dsh-0.2.3-alpha.{1,2}.md`, same Highlights/verified/Full-Changelog style as
+  `v0.3.18`) plus `v0.1.0` (historical note), so every tag carries a release again.
+- Coverage after: **30 npm versions / 30 tags / 30 releases** (`0.1.0` … `0.3.20`); `v0.3.20` is
+  `Latest` again (it had stayed `v0.3.18` since 2026-11-19). Coverage checked against the npm
+  packument (`npm view … versions`), `gh release list --json`, and
+  `git ls-remote --tags https://github.com/islibaodong/dsh-login.git`.
+- Mechanics: the tag was created through the GitHub API (`git/tags` then `git/refs`) and fetched
+  locally (`git fetch https://… refs/tags/v0.1.0:refs/tags/v0.1.0`), because the sandbox blocks
+  msys `ssh.exe` / `sh.exe` (`NtCreateDirectoryObject(\BaseNamedObjects\msys-2.0S5-…): 0xC0000022`)
+  and credential helpers cannot run with terminal prompts disabled. Notes drafts in
+  `tmp/release-notes/` (gitignored, not shipped).
+- Historical tag drift deliberately left alone: `v0.2.0` points at `87920be` while npm's
+  `gitHead` is `31feecd`, `v0.2.2` at `93c36e7` vs `741c61b`, and `v0.2.7` has no npm `gitHead`;
+  both tags still name the released tree, so nothing was rewritten.
+
+## 2026-11-26 (scheduled watch) — no new DSH release after alpha.2 (third consecutive watch); 0.3.20 stays current; no adaptation, no publish
+
+- Trigger: scheduled `0 12 * * *` Asia/Shanghai watch (ran 2026-11-26T04:00:00.004Z / 12:00 +0800).
+- Detection (three channels, all unchanged since 2026-11-22):
+  - Git: `git fetch --tags` succeeded; newest tag **`dsh-v0.2.3-alpha.2`** → `4b399c39a6`, and
+    `origin/master` tip is **exactly that commit** (0 commits past the tag). No tag or branch has
+    moved since the alpha.2 release merge (2026-11-22 16:50 +0800). Local harness checkout HEAD is
+    still detached at `dsh-v0.2.2-rc.5` (`9c2670d3bc`, **2348 commits behind** origin/master; dirty:
+    CLAUDE.md + untracked bz.md — known noise). Release-state truth remains the tag worktree
+    `E:\code\deepseek-harness-wt-023a1` (`4b399c39a6`, package `0.2.3-alpha.2`).
+  - npm: `@deepseek-ai/dsh` dist-tags `alpha` = **0.2.3-alpha.2** (published
+    `2026-11-22T09:57:12.419Z`), `latest` = `next` = **0.2.2-rc.5**
+    (`2026-11-18T13:17:23.604Z`) — packument `modified` is still `2026-11-22T10:15:18.936Z`,
+    i.e. no publish in the 11-25/11-26 window. `@islibaodong/dsh-login` `latest` = **0.3.20**
+    (published `2026-11-23T04:32:23.218Z`).
+  - GitHub releases API (`deepseek-ai/deepseek-harness`): newest release is still
+    **`dsh-v0.2.3-alpha.2`** (prerelease, `2026-11-22T11:00:39Z`).
+  - dsh-login repo: local `master` == `origin/master` == **`5d6f871`** (the 11-25 watch-record
+    commit), working tree clean; no source or manifest changes pending.
+- Drift radar: zero upstream movement since the alpha.2 tag was cut (origin/master == the tag), so
+  the fixture dumped from that tag stands — **264 == 264** (146 user / 117 admin / 1 host-internal,
+  `tests/fixtures/wire-surface.json` `dshVersion 0.2.3-alpha.2`).
+- Verification: running GUI **127.0.0.1:3080** (PID 5304, `dsh web` off the rc.5 dev tree, plugin
+  link-mounted from this repo) is healthy — `/` → **302 `/login`**, `/login` → **200**
+  (15,946 bytes), anonymous `/api/auth/capabilities` → **401** `{"error":"authentication required"}`.
+  Suite **24 files / 315 tests green**, exit 0, Node 24.22.3, started 2026-11-26 12:05:10 +0800
+  (6s run) against the installed **`@deepseek-ai/dsh` 0.2.3-alpha.2** / cordis 4.2.0-alpha.1 runtime.
+- Multi-user / RBAC: unchanged at the tag. Narrow grep of `origin/master -- packages apps` for
+  `multi.?user|multiuser|role.?based|\bRBAC\b` yields **exactly two informational hits** —
+  `packages/api/remote-access/README.md:2` (method-level policy for **non-owner** Peers) and
+  `apps/desktop/scripts/windows-directory-installer.mjs:109` (NSIS `initMultiUser` macro).
+  `PrincipalMap` still declares **owner only** (`packages/typert/protocol/src/types.ts:455-458`);
+  no account store, login, role field or identity UI. Whole-UI role gating stays **feasible
+  in-plugin without upstream changes** (≈1–2 days; one shared role policy feeding `uiRoleGate`,
+  the `graphFor` wrapper and the wire allow-list) — evaluation refreshed in
+  [`docs/role-based-ui-gating.md`](docs/role-based-ui-gating.md) §5.
+- README / README.zh.md verified current (0.3.20 / alpha.2 / 24 files 315 tests / wire 264 /
+  root-route paragraph + compat row in both languages) — no edit needed, since nothing changed
+  and nothing was released.
+- **Conclusion: no new DSH version after 0.2.3-alpha.2 (already adapted + released as 0.3.20) →
+  no adaptation, no version bump, no npm publish (`.env` token untouched). Docs-only commit
+  (this entry + the 2026-11-26 role-gating re-check).**
+
+## 2026-11-25 (scheduled watch) — still no DSH release after alpha.2; 0.3.20 stays current; 11-24 record committed; no adaptation, no publish
+
+- Trigger: scheduled `0 12 * * *` Asia/Shanghai watch (ran 2026-11-25T04:00:01.148Z / 12:00 +0800).
+- Detection (three channels, all identical to the 11-23/11-24 state):
+  - Git: `git fetch --tags --prune` succeeded; newest tag **`dsh-v0.2.3-alpha.2`** → commit
+    `4b399c39a6` (annotated tag object `5d8fdab85a`), and `origin/master` tip is **exactly that
+    commit** (0 commits past the tag). No tag or branch has moved since 2026-11-22 16:50 +0800.
+    Local harness checkout HEAD is still detached at `dsh-v0.2.2-rc.5` (`9c2670d3bc`, **2348
+    commits behind** origin/master; dirty: CLAUDE.md + untracked bz.md — known noise). Release-state
+    truth remains the tag worktree `E:\code\deepseek-harness-wt-023a1` (`4b399c39a6`, package
+    `0.2.3-alpha.2`).
+  - npm (no-cache packument): `@deepseek-ai/dsh` dist-tags `alpha` = **0.2.3-alpha.2** (published
+    `2026-11-22T09:57:12.419Z`), `latest` = `next` = **0.2.2-rc.5** (`2026-11-18T13:17:23.604Z`) —
+    no publish in the 11-24/11-25 window. `@islibaodong/dsh-login` `latest` = **0.3.20**
+    (published `2026-11-23T04:32:23.218Z`).
+  - GitHub releases API (`deepseek-ai/deepseek-harness`): newest release is still
+    **`dsh-v0.2.3-alpha.2`** (prerelease, published `2026-11-22T11:00:39Z`).
+  - dsh-login repo: local `master` == `origin/master` == **`d2a7b51`** (the 0.3.20 release
+    commit). The only working-tree change was the **2026-11-24 watch entry, left uncommitted by
+    that run** — this commit carries it together with today's record. No source changes pending.
+- Drift radar: zero upstream movement since the alpha.2 tag was cut (origin/master == the tag),
+  so the fixture dumped from that tag stands — **264 == 264** (146 user / 117 admin /
+  1 host-internal, `tests/fixtures/wire-surface.json` `dshVersion 0.2.3-alpha.2`). The live
+  cross-check in `tests/wire-surface.spec.ts` deliberately skips the `../deepseek-harness`
+  dev tree because it is the older rc.5 wire generation (226 ≠ 264).
+- Verification: running GUI **127.0.0.1:3080** (PID 5304, `dsh web` off the rc.5 dev tree, plugin
+  link-mounted from this repo) is healthy — `/` → **302 `/login`**, `/login` → **200** (15,946
+  bytes), anonymous `/api/auth/capabilities` → **401** `{"error":"authentication required"}`.
+  Suite **24 files / 315 tests green** (started 2026-11-25 12:01:07 +0800, 7.59 s) against the
+  installed **`@deepseek-ai/dsh` 0.2.3-alpha.2** / `@deepseek-ai/cordis` 4.2.0-alpha.1 runtime,
+  so the composition tests boot the release generation, not just the fixture.
+- Multi-user / RBAC: unchanged at the tag. Narrow grep of `dsh-v0.2.3-alpha.2 -- packages apps`
+  for `multi.?user|multiuser|role.?based|\bRBAC\b` yields **exactly two informational hits** —
+  `packages/api/remote-access/README.md:2` (method-level policy for **non-owner** Peers) and
+  `apps/desktop/scripts/windows-directory-installer.mjs:109` (NSIS `initMultiUser` macro).
+  `PrincipalMap` still declares **owner only**
+  (`packages/typert/protocol/src/types.ts:455-458`); no account store, login, role field or
+  identity UI. Whole-UI role gating stays **feasible in-plugin without upstream changes**
+  (≈1–2 days, one shared role policy feeding `uiRoleGate`, the `graphFor` wrapper and the wire
+  allow-list) — evaluation refreshed in
+  [`docs/role-based-ui-gating.md`](docs/role-based-ui-gating.md) §5.
+- README / README.zh.md verified current (0.3.20 / alpha.2 / 24 files 315 tests / wire 264 /
+  root-route paragraph + compat row on both languages) — no edit needed, since nothing was
+  released today.
+- **Conclusion: no new DSH version after 0.2.3-alpha.2 (already adapted + released as 0.3.20) →
+  no adaptation, no version bump, no npm publish (`.env` token untouched). Docs-only commit
+  (this entry + the carried-over 2026-11-24 record).**
+
+## 2026-11-24 (scheduled watch) — no new DSH release since yesterday's alpha.2 adaptation; 0.3.20 stays current; no adaptation, no publish
+
+- Trigger: scheduled `0 12 * * *` Asia/Shanghai watch (ran 2026-11-24T04:00:00.013Z / 12:00 +0800).
+- Detection (three channels, all unchanged from the 11-23 watch):
+  - Git: `git fetch --tags` succeeded this session (danger-full-access policy — the old
+    FETCH_HEAD write denial was a sandbox artifact, as recorded 11-17) + authoritative
+    `git ls-remote` — newest tag still **`dsh-v0.2.3-alpha.2`** → `4b399c39a6`, which is ALSO
+    `refs/heads/master`: origin/master tip == the alpha.2 release merge, i.e. the long-standing
+    unreleased backlog was fully consumed by the 0.2.3-alpha line and there is nothing past it.
+    Local harness checkout HEAD still detached at `dsh-v0.2.2-rc.5` (`9c2670d3bc`, dirty:
+    CLAUDE.md + untracked bz.md, known noise); release-state truth remains the tag /
+    `E:\code\deepseek-harness-wt-023a1` worktree.
+  - npm (no-cache packuments via node fetch): `@deepseek-ai/dsh` dist-tags `alpha` =
+    **0.2.3-alpha.2**, `latest` = `next` = **0.2.2-rc.5** — identical to the 11-23 detection.
+    `@islibaodong/dsh-login` `latest` = **0.3.20** (published `2026-11-23T04:32:23.218Z`).
+  - GitHub releases API: newest release **`dsh-v0.2.3-alpha.2`** (prerelease, published
+    `2026-11-22T11:00:39Z`) — nothing newer.
+  - dsh-login repo: local `master` == `origin/master` == **`d2a7b51`** (the 0.3.20 release
+    commit), working tree clean → yesterday's release is fully pushed; no open local work.
+- Drift radar: zero upstream movement — `master` tip is byte-identical to the tag the 264-method
+  fixture was dumped from on 11-23 → fixture stands at **264 == 264** (146 user / 117 admin /
+  1 host-internal), no re-dump needed.
+- Multi-user / RBAC: master tip == the alpha.2 tag exactly, so the 11-23 full re-grep verdict
+  stands unchanged — no native multi-user/accounts/roles upstream (2 informational hits only);
+  `PrincipalMap` still `owner`-only; dsh-login remains the account layer; whole-UI role gating
+  feasible in-plugin (binary admin/ordinary shipped as `uiRoleGate`; arbitrary-roles evaluation
+  in [`docs/role-based-ui-gating.md`](docs/role-based-ui-gating.md)).
+- Verification: running GUI 127.0.0.1:3080 healthy — `/` → **302 `/login`**, `/login` → **200**,
+  anonymous `/api/auth/capabilities` → **401** `{"error":"authentication required"}` (the
+  link-mounted plugin still walls the rc.5 dev tree). Suite re-run **24 files / 315 tests green**
+  (2026-11-24 12:04:22 +0800, 6.29 s) — reproduces the 0.3.20 release baseline.
+- README / README.zh.md verified current (0.3.20 / alpha.2 / 24 files 315 tests / wire 264 /
+  root-route paragraph + compat row on both languages) — no edit needed.
+- **Conclusion: no new DSH version since the 11-23 watch (0.2.3-alpha.2 remains newest, already
+  adapted + released as 0.3.20 yesterday) → no adaptation, no version bump, no npm publish
+  (`.env` token untouched).** Docs-only change (this entry).
+
+## 2026-11-23 (scheduled watch) — DSH **0.2.3-alpha.2** released; **core root `/` route breaks the login wall**; fixed and released as **0.3.20**
+
+- Trigger: scheduled `0 12 * * *` Asia/Shanghai watch (ran 2026-11-23T04:00:00.001Z / 12:00 +0800).
+- Detection: git tag `dsh-v0.2.3-alpha.2` → `4b399c39a6` (release merge PR #8961, release commit
+  `267805d20d`, 2026-11-22 15:27 +08; 5 commits past alpha.1, 488 files but almost all version
+  stamps + `pnpm-lock.yaml`); npm `alpha` dist-tag `0.2.3-alpha.2` published
+  `2026-11-22T09:57:12.419Z` (17:57 +08 — after the 2026-11-22 12:00 watch that had caught alpha.1
+  at `03:45:26.697Z`); `next`/`latest` stay 0.2.2-rc.5.
+- **alpha.2 is vendor-only + a Node-floor raise**: `vendor/*` only bumps versions (cordis
+  4.1.0 → **4.2.0-alpha.1**, schemastery 3.19.0 → **3.20.0-alpha.1**, loader 1.1.0 →
+  **1.2.0-alpha.1**, include/hmr/group/logger-console/timer/cosmokit → `*-alpha.1`); the only
+  non-`package.json` edits in `packages/` are three reworded `v8-ignore` comments
+  (`boot/app-boot/src/profile-resolution/resolver.ts`, `boot/hmr/src/package-manifest.ts`,
+  `ptc-runtime/ptc-runtime-node/src/imports/vm-modules.ts`). No remote-decorated change →
+  **wire surface byte-identical at 264** (146 / 117 / 1); fixture diff is the `dshVersion` line.
+  Node engines **`^24.22.3 || >=26.13.1`** (was `>=24.9.0`), per the November-2026 undici fixes
+  (`docs/upgrade-guide/v0.2.3-alpha.1/node-24-22-3/guide.md`).
+- The alpha channel is now **bootable from npm**: `@deepseek-ai/cordis-plugin-loader@1.2.0-alpha.1`
+  is published with the exports `dsh-app-boot` imports (`EntryValidationError`, `formatIssues`,
+  `relocate`, `validateOptions`) — the exact reason alpha.1 was unbootable.
+- **Regression found live (inherited from alpha.1, exposed by the first bootable alpha.2):**
+  `GET /` never reached dsh-login's fallback. Core owns `/` since alpha.1 commit `5313ad4bfa`
+  (`packages/client/remote-connection/src/index.ts:150`: `kind:'exact', path:'/', auth:'anonymous'`,
+  resource `readRoot` = core's "Connect to this Host" page, else
+  `readResource(new Request(new URL('index.html', …), …), admitted.peer)`). `readResource` answers
+  **404** when the path reaches a fallback seat that holds a *handler* — which is how dsh-login
+  claims it (`registerGatewayFallback`). Live: owner `/` → 404 / 0 bytes; anonymous `/` → 401 core
+  card instead of `302 /login`. `webServer.register` throws on duplicate `(kind, path)`
+  (`webserver: duplicate ${kind} route "${path}"`), `webserver/entry-url` is `{label, url, open}`
+  only, and remote-connection's `tokenLoginUrl` requires the same pathname `/` + one non-empty
+  `token` param ⇒ no clean upstream seam. Diagnosis came from a `[dbg3] gateway hit …` patch applied
+  to the *profile copy* only (`.tmp-a2-home/profiles/web/node_modules/@islibaodong/dsh-login/dist/index.js`);
+  the repo `dist/` was never instrumented.
+- Fix (0.3.20): new `src/root-route.ts` — `isRootRequest(request)` (GET/HEAD on pathname `/` with no
+  `token` param) + `createRootRouteListener(gateway)`; `src/index.ts` mounts it on the
+  **`webserver/request` waterfall**, which runs before named-route dispatch, so the core `/` route is
+  preempted without a duplicate registration; the request is handed to the existing gateway handler
+  (same wall semantics: `302 /login`, or the index rendered with the peer minted inside the handler).
+  `/?token=…` stays unclaimed so the native `authentication-token` listener still answers it.
+  New `tests/root-route.spec.ts` (4 cases).
+- Also noted: POST probes must send a JSON **file** (`--data-binary @file`, ASCII) — PowerShell's
+  `-d '{…}'` strips the quotes and produces a 34-byte `{username:root,…}` body that the plugin
+  correctly rejects with 400; that earlier "400 bad request" was a shell artifact, not a defect.
+- Wire/deps: `src/api-filter.ts:53` `WIRE_SURFACE_DSH_VERSION` → `'0.2.3-alpha.2'`; devDeps all
+  `^0.2.3-alpha.2`, cordis `~4.2.0-alpha.1`, schemastery `~3.20.0-alpha.1`, include/loader
+  `~1.2.0-alpha.1`; runtime `dependencies` `@deepseek-ai/dsh` → `^0.2.3-alpha.2`; peer unions gained
+  `|| ~4.2.0-alpha.1` (cordis) and `|| ~3.20.0-alpha.1` (schemastery); the DSH peer union already
+  covered alpha.2 (`>=0.2.3-alpha.1 <0.3.0-0`). Version → **0.3.20**.
+- Multi-user / RBAC at the tag: `git grep -nEi 'multi.?user|multiuser|role.?based|\brbac\b'` over
+  `packages/`+`apps/` = **2 hits only** (`packages/api/remote-access/README.md:2`, and the NSIS
+  `!insertmacro initMultiUser` installer macro at `apps/desktop/scripts/windows-directory-installer.mjs:109`).
+  `PrincipalMap` (`packages/typert/protocol/src/types.ts:455`) still only `owner`; only production
+  non-owner kind is LiveShare `share-viewer`
+  (`packages/experimental/liveshare/src/host/viewer-principal.ts:17`);
+  `remoteAccess.registerPolicy<K extends Exclude<keyof PrincipalMap,'owner'>>`
+  (`remote-access/src/index.ts:153`) is consulted at `packages/api/gateway/src/index.ts:610`/`:791`
+  only for `principal.kind !== 'owner'`. Whole-UI role gating unchanged in shape: seams are
+  `webserver/index-inject(table, peer)` (`host/webserver/src/index.ts:867` `renderIndex(html, peer)`,
+  listener at `remote-access/src/index.ts:139`) and `clientModules.graphFor(principal)`
+  (`packages/client/modules/src/index.ts:721`, `:739-740` — config values only, no role concept);
+  `graph.entries` and `graph.batches` must be trimmed together; the `webserver/authorize` bail never
+  sees a resolved principal. dsh-login remains the account layer.
+- Verification: clean install (`node_modules`+lockfile deleted) against `registry.npmjs.org`; Node
+  **24.22.3** (`D:\NVM\nvm\v24.22.3\node.exe`, invoked by absolute path, global nvm switch untouched);
+  `vitest run` **24 files / 315 tests** green; wire dump from worktree
+  `E:\code\deepseek-harness-wt-023a1` at the tag (`pnpm install --frozen-lockfile --ignore-scripts` +
+  `pnpm exec tsx scripts/generate-typert.ts` → 44 artifacts) = **264 == 264**; build exit 0
+  (`dist/client.js` 50396 chars, `dist/index.js` carries `root route hook`); `verify:imports` exit 0
+  (15 modules). Live boot of npm `@deepseek-ai/dsh@0.2.3-alpha.2` in `.tmp-a2` with
+  `DSH_HOME=E:\code\dsh-login\.tmp-a2-home` and the packed `islibaodong-dsh-login-0.3.20.tgz`
+  (262176 bytes) installed into `profiles/web` (`--legacy-peer-deps`, bundles extended): anonymous
+  `/` → **302 `/login`**, bogus cookie → 302, `/?token=bogus` → 401 (native listener), `/login` → 200,
+  anonymous `/api/auth/me`+`capabilities` → 401 `{"error":"authentication required"}`; owner setup →
+  200 + `dsh_session`, owner `/` → **200, 48685 bytes**, `text/html`, body has `__DSH_BOOT__` +
+  `__DSH_SESSION__`, `/index.html` → 200, capabilities 263 methods / 48 domains / 17 uiPlugins
+  (one duplicate `@islibaodong/dsh-login`, by design: `src/capabilities.ts:143` concats
+  `CORE_UI_PLUGINS` and `allUiPlugins()` starts from it at `:178`); alice (admin-created, 201) →
+  login 200, `/` 200 same size, capabilities **146 methods / 31 domains / 1 uiPlugin**, admin route
+  **403**. Known limitation unchanged: SPA paths like `/settings` 404 (fallback serves files only).
+- Docs: new `docs/adapt-dsh-0.2.3-alpha.2.md` (detection, what changed, the root-route regression +
+  fix, wire delta, multi-user/RBAC verdict, verification table, follow-ups);
+  `tmp/release-notes/v0.3.20.md`; README.md + README.zh.md status/paragraphs/compat rows/Node
+  references/`root-route.ts` in the src tree/test counts (zh was a release behind — 0.3.19/0.3.20
+  both added there).
+
+## 2026-11-22 (scheduled watch) — DSH **0.2.3-alpha.1** released; dsh-login adapted and released as **0.3.19**
+
+- Trigger: scheduled `0 12 * * *` Asia/Shanghai watch (ran 2026-11-22T04:00:01Z / 12:00 +0800).
+- Detection: git tag `dsh-v0.2.3-alpha.1` → `d98f5d6851` (release commit `aae91d692e`; previous
+  newest `dsh-v0.2.2-rc.5` → `9c2670d3bc`, 2343 commits in range); npm `alpha` dist-tag
+  `0.2.3-alpha.1` published `2026-11-22T03:21:42.976Z` (`next`/`latest` stay 0.2.2-rc.5). A plain
+  `npm view` served a **stale** packument claiming the alpha was missing; the raw no-cache packument
+  showed every inspected package at 0.2.3-alpha.1. Semver: alpha.1 does not satisfy the rc.5 peer
+  tuple, so each DSH peer union gained `|| >=0.2.3-alpha.1 <0.3.0-0`.
+- **Admission rewrite (the real change):** `packages/host/webserver/src/index.ts` gives every route
+  an `auth?: WebAuthenticationRule` (`anonymous|required|deny`, default **required**), adds the
+  `webserver/authorize(request, policy)` bail returning `WebAdmission` (`allow(peer?)` / `deny(401|403|503)`),
+  hands handlers the admitted `PeerScope` (index render too), and makes `registerFallback` accept
+  `WebFallback {handler, resource, auth}` (function normalized to `{handler}`). `connection.browserAuth`
+  / `authorizeIndex` / `launchToken` are deleted — browser cookies moved to
+  `@deepseek-ai/dsh-host-authentication-token`; identity now arrives through
+  `connection.authentication.register(provider)` (`AuthenticationProvider.authenticate(request): PeerScope|undefined`,
+  first live Peer wins, 401 none / 503 throw). `/api` and `/api/remote.mux` are `auth:'required'`
+  and forward the admitted peer; `connection.admit` is not called on that path any more.
+- Adaptation: new `src/web-auth.ts` (cookie → tagged per-session owner Peer, cache 256, dispose on
+  teardown); `tagPeer` exported from `src/dispatch-guard.ts`; dsh-login seats declare
+  `auth:'anonymous'`; the index fallback probes `webServer.fallback` and re-registers the object form
+  with an `auth` rule (`required` only when a Peer can be minted); gateway renders the index with the
+  admitted peer (legacy fake peer only on rc.5) and the legacy `mintCoreCookie` path is gated by a
+  **guarded read of `connection.authentication`** (`hasAuthenticationRegistry`), not by
+  `connection.createPeer` — rc.5 already had `createPeer`, so probing it silently skipped rc.5's
+  `dsh-auth` cookie mint and 401'd every authenticated `/api` call (found in the live drill below).
+- Cordis trap: inside `ctx.inject(['connection'], …)`, touching `connection.authentication` throws
+  `cannot get property "connection.authentication" without inject`; the effect died silently and no
+  provider landed (blanket 401 on `/api`). Fix: declare both services —
+  `ctx.inject(['connection', 'connection.authentication'], …)`.
+- Wire surface: `tests/fixtures/wire-surface.json` re-dumped from the tag worktree
+  `E:\code\deepseek-harness-wt-023a1` (pnpm build + `generate-typert`, 44 artifacts) →
+  **264 methods** (+38 / −1: `forgePanel.branches` removed). Buckets **146 USER / 117 ADMIN /
+  1 HOST-INTERNAL**. `forgePanel.review*` (URL-addressed, host forge creds) → admin;
+  `connectorAccounts.*`, `remoteConnection.*`, `pluginEvents.follow` → admin;
+  `permissionPresets.set`, `sessionStatus.mark/follow`, session-scoped forge reads → user.
+- Multi-user: unchanged verdict — `PrincipalMap` still only `owner`; every shipped provider mints
+  owner Peers; only non-owner production kind is LiveShare `share-viewer`;
+  `remoteAccess.registerPolicy(kind, policy)` only gates `principal.kind !== 'owner'`; UI boot graph
+  differs per Peer only in config values. dsh-login remains the account layer; see
+  `docs/adapt-dsh-0.2.3-alpha.1.md` §6 and `docs/role-based-ui-gating.md`.
+- Verification: `vitest run` **23 files / 311 tests** green (new `tests/web-auth.spec.ts` boots a real
+  HttpServer + real client-connection: anonymous `/api` 401, logged-in `/api/does-not-exist` not-401,
+  `/` 200 live session / 302 stale cookie); build + `verify:imports` exit 0; installed from
+  `registry.npmjs.org` (the npmmirror default lacks the alpha).
+- Live drill on **0.2.2-rc.5** (`.tmp-a2`, plugin tarball in `profiles/web` with `--legacy-peer-deps`):
+  anonymous `/` 302→`/login`, `/login` 200, anonymous `/api/*` 401, setup 200 + `dsh_session`, login
+  `/api/auth/me` 200 owner, `/` with the session 200 **and** `set-cookie: dsh-auth-…`, then
+  `/api/does-not-exist` with both cookies 404 (bridge, not the fence). **0.2.3-alpha.1 cannot boot from
+  npm**: published `dsh-app-boot` imports `EntryValidationError`/`formatIssues`/`relocate`/`validateOptions`
+  the published `@deepseek-ai/cordis-plugin-loader@1.1.0` lacks (`vendor/loader` is source-only), so the
+  alpha is only runnable via `pnpm start:web` in the checkout.
+- Release: **0.3.19** published to npm; README updated (current status, compatibility table,
+  multi-user section, wire counts).
+
+## 2026-11-21 (scheduled watch) — no new DSH release; 0.2.2-rc.5 stays newest, 0.3.18 stays current; no adaptation, no publish
+
+- Trigger: scheduled `0 12 * * *` Asia/Shanghai watch (ran 2026-11-21T04:00:02Z / 12:00 +0800).
+- Detection (git + npm + GitHub releases):
+  - Git: `git ls-remote origin` / `git fetch --tags` — newest tag still **`dsh-v0.2.2-rc.5`** →
+    `9c2670d3bce5275e0d1610272958121af87787bb`; `origin/master` tip still
+    `2e39e70496aa02986ca6a820c5d497e816b69d7e` (**unmoved since 11-18**); backlog
+    `rc.5..origin/master` = **1640** commits (same); no `dsh-v0.2.2` stable tag, no 0.2.3/0.3 line.
+  - npm (node https, no-cache packument `@deepseek-ai/dsh`): `latest` = `next` = **0.2.2-rc.5**
+    (`alpha` 0.2.2-alpha.3); rc.5 published `2026-11-18T13:17:23.604Z`, packument `modified`
+    `2026-11-19T05:43:06.433Z` (the 11-19 latest-tag promotion — no new version, no new code).
+    `@islibaodong/dsh-login` `latest` = **0.3.18** (`2026-11-19T04:39:22.739Z`).
+  - GitHub releases API: newest release **`dsh-v0.2.2-rc.5`** (published `2026-11-18T12:51:39Z`,
+    prerelease) — nothing newer.
+- Local runtime: packaged `D:\soft\dsh` still absent (`dsh` not on PATH); the runtime target remains
+  the checkout `E:\code\deepseek-harness`, HEAD `9c2670d3bc` = tag rc.5 (root package 0.2.2-rc.5).
+  Running GUI 127.0.0.1:3080 is the dev-tree `apps/cli/src/bin.ts web` process; profile
+  `C:\Users\Administrator\.dsh\profiles\web` mounts `@islibaodong/dsh-login` as
+  `link:E:/code/dsh-login`: `/` **302**, `/login` **200**, anonymous `/api/auth/capabilities` **401**,
+  `/api/auth/me` **401**.
+- Drift radar: zero upstream movement (same tip, same tag) → the fixture stands at **226** methods /
+  buckets **140 / 85 / 1**; live `enumerateWireSurface('E:/code/deepseek-harness')` = **226 == 226**,
+  `added []` `removed []` (fixture `dshVersion` 0.2.2-rc.5); no re-dump needed.
+- Multi-user: `git grep -nEi 'multi.?user|multiuser|role.?based|\brbac\b' dsh-v0.2.2-rc.5 -- packages apps`
+  = **exactly 1 hit**, the standing baseline `packages/api/remote-access/README.md:2`;
+  `git grep connection.authentication 9c2670d3bc -- packages` = **nothing** (exit 1) — the Peer-based
+  auth-Provider registry is still unreleased backlog (present at `origin/master`,
+  `packages/client/connection/src/authentication.ts:14`). **Verdict unchanged: no native
+  accounts/roles; dsh-login remains the account layer.**
+- RBAC (whole-UI by role): all three levers at the same rc.5 lines —
+  `renderIndex(html: string, peer: PeerScope)` at `packages/host/webserver/src/index.ts:738`,
+  `rows.push({ kind: 'global', name: '__DSH_BOOT__', value: graph })` at
+  `packages/client/modules/src/index.ts:635`, `webCtx.on('webserver/index-inject', (table, peer) => …)`
+  at `packages/api/remote-access/src/index.ts:139`. On the unchanged master tip the unreleased
+  refactor still sits at `packages/host/webserver/src/index.ts:867` + `injections.ts`
+  (`renderIndexInjections`) — signature/transform shape unchanged. Verdict (feasible) / path /
+  **≈1–2 days** estimate unchanged; §4 condition (a) still not fired. Logged in
+  [`docs/role-based-ui-gating.md`](docs/role-based-ui-gating.md) §5.
+- Verification: `npm test` at 2026-11-21 12:01:35 +0800 = **22 files / 302 tests green** (6.64 s),
+  including the live wire cross-check (226 == 226); `tests/wire-surface.spec.ts` alone = 9 tests green.
+  Change set is **docs-only**.
+- **Conclusion: no new DSH version (0.2.2-rc.5 remains newest, already adapted + released as 0.3.18
+  on 11-19) → no adaptation, no version bump, no npm publish (`.env` token untouched).** README /
+  README.zh need no edit (already state 0.3.18 / rc.5 / 302 tests); no version-release section,
+  because nothing was released.
+
+## 2026-11-20 (scheduled watch) — no new DSH release; 0.2.2-rc.5 stays newest, 0.3.18 stays current; no adaptation, no publish
+
+- Trigger: scheduled `0 12 * * *` Asia/Shanghai watch (ran 2026-11-20T04:00:01Z / 12:00 +0800).
+- Detection (git + npm):
+  - Git: `git ls-remote origin` (the local `git fetch` still fails — `error: cannot open '.git/FETCH_HEAD':
+    Permission denied` under workspace-write) — newest tag still **`dsh-v0.2.2-rc.5`** →
+    `9c2670d3bce5275e0d1610272958121af87787bb`; origin/master tip still
+    `2e39e70496aa02986ca6a820c5d497e816b69d7e` (**unmoved since the 11-19 watch**); backlog
+    `rc.5..origin/master` = **1640** commits (same); no `dsh-v0.2.2` stable tag, no 0.2.3/0.3 line.
+  - npm (node https, no-cache packument `@deepseek-ai/dsh`): `latest` = **0.2.2-rc.5** and `next` =
+    0.2.2-rc.5 (`alpha` 0.2.2-alpha.3) — rc.5 published `2026-11-18T13:17:23.604Z`. Only variant
+    since 11-19: **`latest` was promoted from 0.2.2-rc.1 to 0.2.2-rc.5** (dist-tag move, no new
+    version, no new code). `@islibaodong/dsh-login` `latest` = **0.3.18** (`2026-11-19T04:39:22.739Z`).
+- Local runtime: packaged `D:\soft\dsh` still absent (`dsh` not on PATH, `resources/app.asar/dsh/package.json`
+  does not resolve); the runtime target remains the checkout `E:\code\deepseek-harness`, HEAD
+  `9c2670d3bc` = tag rc.5, root + `apps/cli` package.json 0.2.2-rc.5. GUI 127.0.0.1:3080: `/` → **302**
+  login wall, `/login` **200**, anonymous `/api/auth/capabilities` **401** (the 11-17 source-link
+  install is still mounted).
+- Drift radar: zero upstream movement (same tip, same tag) → the fixture stands at **226** methods /
+  buckets **140 / 85 / 1**; no re-dump needed.
+- Multi-user: `git grep -nEi 'multi.?user|multiuser|role.?based|\brbac\b' 9c2670d3bc -- packages apps`
+  = **exactly 1 hit**, the standing baseline `packages/api/remote-access/README.md:2`;
+  `git grep connection.authentication 9c2670d3bc -- packages` = nothing (exit 1) — the auth-Provider
+  seam is still backlog-only. **Verdict unchanged: no native accounts/roles; dsh-login remains the
+  account layer.**
+- RBAC (whole-UI by role): all three levers at the same lines as every watch since 11-14 —
+  `renderIndex(html: string, peer: PeerScope)` at `packages/host/webserver/src/index.ts:738`,
+  `__DSH_BOOT__` graph row at `packages/client/modules/src/index.ts:635`,
+  `webserver/index-inject` at `packages/api/remote-access/src/index.ts:139`; `injections.ts` refactor
+  still backlog-only. Verdict (feasible) / path / **≈1–2 days** estimate unchanged; §4 condition (a)
+  still not fired. Logged in [`docs/role-based-ui-gating.md`](docs/role-based-ui-gating.md) §5.
+- Verification: the workspace-write pass could **not** re-execute `npm test` — vitest startup fails
+  with `Error: spawn EPERM` (esbuild service spawn, the standing pipe-stdio sandbox boundary —
+  not a code failure). A **danger-full-access pass of the same watch re-ran it green** at
+  2026-11-20 12:02:46 +0800: **22 files / 302 tests**, 6.94 s, and with
+  `DSH_HARNESS_CHECKOUT=E:\code\deepseek-harness` the live wire cross-check ran too —
+  **226 == 226, added [] removed []** (fixture `dshVersion` 0.2.2-rc.5). Change set remains
+  **docs-only**.
+- **Conclusion: no new DSH version (0.2.2-rc.5 remains newest, already adapted + released as 0.3.18
+  yesterday) → no adaptation, no version bump, no npm publish (`.env` token untouched).** README /
+  README.zh need no edit (already state 0.3.18 / rc.5 / 302 tests).
+
 ## 2026-11-19 (scheduled watch) — DSH 0.2.2-rc.5 released; dsh-login 0.3.18 pure re-pin (wire 226 → 226)
 
 - Trigger: scheduled `0 12 * * *` Asia/Shanghai watch (ran 2026-11-19T04:00Z). Detection:
@@ -46,8 +748,15 @@
   its completed edits (package.json/lock, api-filter, fixture) at ~12:22, re-ran the full
   verification, and finished the release. Do not double-publish if a peer resumes after
   v0.3.18 exists.
+- Release: version bump **0.3.18** committed `4106958` (`chore(release): 0.3.18 - pure re-pin
+  onto DSH 0.2.2-rc.5 (wire surface unchanged at 226)`), annotated tag `v0.3.18`, pushed to
+  `origin/master` (`6046513..4106958`); npm-published with the granular token from `.env`
+  (`NPM_ACCESS_TOKENS` → temp userconfig outside the repo, `npm publish --access public`, file
+  deleted immediately; registry `latest` 0.3.17 → **0.3.18**, packument time
+  `2026-11-19T04:39:22.739Z`, ~2.5 min lag); GitHub release `v0.3.18` created via
+  `gh release create --verify-tag` (now `Latest`, published `2026-11-19T04:42:26Z`).
 
-
+## 2026-11-18 (scheduled watch) — DSH 0.2.2-rc.4 released; dsh-login 0.3.17 pure re-pin (wire 226 → 226)
 
 - Trigger: scheduled `0 12 * * *` Asia/Shanghai watch (ran 2026-11-18T04:00Z). Detection:
   npm packument no-cache GET (`@deepseek-ai/dsh` `next` = **0.2.2-rc.4**, published
