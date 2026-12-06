@@ -29,7 +29,13 @@ function indexRenderer(ctx: Context, distIndex: string): () => Promise<string> {
       applyIndexTaps: (html: string) => string
     }
     const render = webServer.renderIndex ?? webServer.applyIndexTaps.bind(webServer)
-    return render.call(webServer, body)
+    // DSH 0.2.2-rc.5 renders the index for one Peer (renderIndex(html, peer)) and the index-inject
+    // listeners read peer.principal; rendering without one crashes them (a 400 with an empty body).
+    // The connection's own browser peer - the owner the core browser-auth cookie stands for - is what
+    // the core's own index path renders for, so that is what this renders for too.
+    const peer = (ctx.get("connection") as { browserPeer?: unknown } | undefined)?.browserPeer
+      ?? { principal: { kind: "owner" } }
+    return await render.call(webServer, body, peer)
   }
 }
 

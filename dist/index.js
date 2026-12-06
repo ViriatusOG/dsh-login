@@ -1152,7 +1152,8 @@ function indexRenderer(ctx, distIndex) {
     const body = await readFile2(distIndex, "utf8");
     const webServer = ctx.webServer;
     const render = webServer.renderIndex ?? webServer.applyIndexTaps.bind(webServer);
-    return render.call(webServer, body);
+    const peer = ctx.get("connection")?.browserPeer ?? { principal: { kind: "owner" } };
+    return await render.call(webServer, body, peer);
   };
 }
 function createCaptureResponse() {
@@ -2134,7 +2135,7 @@ function createAdminRoutes(deps) {
 var package_default = {
   name: "@islibaodong/dsh-login",
   description: "Multi-user authentication gateway plugin for the DSH Web GUI, with per-role whole-UI gating",
-  version: "0.3.11-en.1",
+  version: "0.3.12-en.1",
   type: "module",
   main: "dist/index.js",
   exports: {
