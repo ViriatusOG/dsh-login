@@ -2,7 +2,7 @@
 
 Sign-in and separate user accounts for the [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (DSH) web UI.
 
-This is a fork of [islibaodong/dsh-login](https://github.com/islibaodong/dsh-login) with the sign-in and setup pages in English. Everything else is upstream's code. The package keeps its upstream name, `@islibaodong/dsh-login`, so it replaces the upstream copy in place.
+This is a fork of [islibaodong/dsh-login](https://github.com/islibaodong/dsh-login) with the sign-in and setup pages in English, plus fork-only multi-user features: per-user workspace folders, an admin-settable workspace root, and a per-admin "hide other users' workspaces" view switch. Everything else is upstream's code. The package keeps its upstream name, `@islibaodong/dsh-login`, so it replaces the upstream copy in place.
 
 | Sign-in page | Settings → Users |
 |:---:|:---:|
@@ -74,7 +74,7 @@ This controls where workspaces are created and which ones users see. It is not a
 
 ## Keeping up with upstream
 
-Versions are upstream's plus `-en.N` (this one is `0.3.5-en.3`). For a new upstream release:
+Versions are upstream's plus `-en.N` (this one is `0.4.1-en.1`, tracking upstream **0.3.18** — the last upstream release pinned to DSH 0.2.2-rc.5; upstream 0.3.19+ adapt to the 0.2.3-alpha line and are deliberately not merged until the server runs one of those). For a new upstream release:
 
 1. Merge upstream into `master`.
 2. If `src/login-page.ts` changed, re-apply the English text.
