@@ -2577,7 +2577,7 @@ function createAdminRoutes(deps) {
 var package_default = {
   name: "@islibaodong/dsh-login",
   description: "Multi-user authentication gateway plugin for the DSH Web GUI, with per-role whole-UI gating",
-  version: "0.3.13-en.1",
+  version: "0.3.13-en.2",
   type: "module",
   main: "dist/index.js",
   exports: {
