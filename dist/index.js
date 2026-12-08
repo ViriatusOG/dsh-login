@@ -80,6 +80,22 @@ var SessionStore = class {
     return removed;
   }
   /**
+   * Like {@link revokeAllFor} but keeps one session alive: used by the
+   * self-service password change, which signs out every other device while
+   * the calling session stays logged in. Returns the number removed.
+   */
+  revokeAllForExcept(user, keepToken) {
+    let removed = 0;
+    for (const [token, session] of this.store) {
+      if (session.user === user && token !== keepToken) {
+        this.store.delete(token);
+        removed++;
+      }
+    }
+    if (removed > 0) this.scheduleSave();
+    return removed;
+  }
+  /**
    * Count live (unexpired) sessions per username. Used by the admin user
    * list to report online status; expired entries are swept along the way.
    */
@@ -2506,6 +2522,31 @@ function createLoginHandler(deps) {
     sendJson(res, 200, { ok: true });
   };
 }
+function createChangePasswordHandler(deps) {
+  return async (req, res) => {
+    const token = extractSessionToken(req.headers.cookie);
+    const session = token === void 0 ? void 0 : deps.store.verify(token);
+    if (session === void 0) return sendJson(res, 401, { error: "not signed in" });
+    if (req.method !== "POST") return sendJson(res, 405, { error: "method not allowed" });
+    let body;
+    try {
+      body = JSON.parse(await readBody(req));
+    } catch {
+      return sendJson(res, 400, { error: "bad request" });
+    }
+    if (body === null || typeof body !== "object") return sendJson(res, 400, { error: "bad request" });
+    const { currentPassword, newPassword } = body;
+    if (typeof currentPassword !== "string" || typeof newPassword !== "string" || newPassword.length === 0) {
+      return sendJson(res, 400, { error: "bad request" });
+    }
+    if (await deps.users.verify(session.user, currentPassword) === void 0) {
+      return sendJson(res, 401, { error: "incorrect password" });
+    }
+    await deps.users.setPassword(session.user, newPassword);
+    deps.store.revokeAllForExcept(session.user, session.token);
+    return sendJson(res, 200, { ok: true });
+  };
+}
 function createLogoutHandler(store) {
   return async (req, res) => {
     const token = extractSessionToken(req.headers.cookie);
@@ -2786,7 +2827,7 @@ function createAdminRoutes(deps) {
 var package_default = {
   name: "@islibaodong/dsh-login",
   description: "Multi-user authentication gateway plugin for the DSH Web GUI, with per-role whole-UI gating",
-  version: "0.4.1-en.2",
+  version: "0.5.0-en.1",
   type: "module",
   main: "dist/index.js",
   exports: {
@@ -3876,6 +3917,11 @@ function apply(ctx, config) {
     path: "/api/auth/logout",
     handler: createLogoutHandler(store)
   }), "dsh-login: /api/auth/logout");
+  ctx.effect(() => ctx.webServer.register({
+    kind: "exact",
+    path: "/api/auth/change-password",
+    handler: createChangePasswordHandler({ users, store })
+  }), "dsh-login: /api/auth/change-password");
   ctx.effect(() => ctx.webServer.register({
     kind: "exact",
     path: "/logout",

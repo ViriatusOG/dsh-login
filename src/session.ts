@@ -84,6 +84,23 @@ export class SessionStore {
   }
 
   /**
+   * Like {@link revokeAllFor} but keeps one session alive: used by the
+   * self-service password change, which signs out every other device while
+   * the calling session stays logged in. Returns the number removed.
+   */
+  revokeAllForExcept(user: string, keepToken: string): number {
+    let removed = 0
+    for (const [token, session] of this.store) {
+      if (session.user === user && token !== keepToken) {
+        this.store.delete(token)
+        removed++
+      }
+    }
+    if (removed > 0) this.scheduleSave()
+    return removed
+  }
+
+  /**
    * Count live (unexpired) sessions per username. Used by the admin user
    * list to report online status; expired entries are swept along the way.
    */

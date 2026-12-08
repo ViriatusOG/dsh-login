@@ -20,6 +20,7 @@ The DSH web UI has no login: it assumes one person on localhost. Once it is reac
 - **A folder per user, chosen by the admin:** each ordinary user gets their own folder inside a root the admin picks, and can't create workspaces or sessions outside it. See [User folders](#user-folders).
 - **User management:** admins see last sign-in and online status, and can reset passwords, disable or remove users. Each change signs that user out at once.
 - **A tidy admin sidebar:** each admin can hide the workspaces belonging to other users from their own workspace tree (Settings → Users → Hide other users' workspaces). It is a per-admin view preference — the admin keeps full access to everything through every other surface.
+- **Self-service password change:** every signed-in user can rotate their own password from the account panel (Settings → Account). Changing it signs the user's other devices out at once; the device making the change stays signed in. Admins keep the reset-password route for other users.
 - **Sessions survive restarts:** the cookie is HttpOnly, SameSite=Strict and lasts 7 days. Passwords are stored as scrypt hashes.
 
 ## Install

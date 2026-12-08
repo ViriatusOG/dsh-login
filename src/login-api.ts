@@ -84,6 +84,46 @@ export function createLoginHandler(deps: LoginDeps): WebRoute['handler'] {
   }
 }
 
+/** Dependencies of the self-service password-change handler. */
+export interface ChangePasswordDeps {
+  users: UserStore
+  store: SessionStore
+}
+
+/**
+ * Create the POST /api/auth/change-password handler: any signed-in user
+ * (admin or ordinary) may change their OWN password. Verifies the current
+ * password first, then swaps the hash and signs out every other device —
+ * the calling session stays alive, so the user is not kicked to /login
+ * mid-flow. 401 without a live session or on a wrong current password.
+ */
+export function createChangePasswordHandler(deps: ChangePasswordDeps): WebRoute['handler'] {
+  return async (req, res) => {
+    const token = extractSessionToken(req.headers.cookie)
+    const session = token === undefined ? undefined : deps.store.verify(token)
+    if (session === undefined) return sendJson(res, 401, { error: 'not signed in' })
+    if (req.method !== 'POST') return sendJson(res, 405, { error: 'method not allowed' })
+    let body: unknown
+    try {
+      body = JSON.parse(await readBody(req))
+    } catch {
+      return sendJson(res, 400, { error: 'bad request' })
+    }
+    if (body === null || typeof body !== 'object') return sendJson(res, 400, { error: 'bad request' })
+    const { currentPassword, newPassword } = body as { currentPassword?: unknown; newPassword?: unknown }
+    if (typeof currentPassword !== 'string' || typeof newPassword !== 'string' || newPassword.length === 0) {
+      return sendJson(res, 400, { error: 'bad request' })
+    }
+    if ((await deps.users.verify(session.user, currentPassword)) === undefined) {
+      return sendJson(res, 401, { error: 'incorrect password' })
+    }
+    await deps.users.setPassword(session.user, newPassword)
+    // Other devices die with the old password; this one lives on.
+    deps.store.revokeAllForExcept(session.user, session.token)
+    return sendJson(res, 200, { ok: true })
+  }
+}
+
 /**
  * Create the POST /api/auth/logout handler. Revokes the session (if present)
  * and clears the cookie.

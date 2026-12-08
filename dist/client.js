@@ -240,6 +240,16 @@ function (require) {
     'view.hidden': '已隐藏其他用户的工作空间',
     'view.shown': '已显示其他用户的工作空间',
     'view.toggleFailed': '切换失败',
+    'pwd.title': '修改密码',
+    'pwd.intro': '更新你自己的登录密码。修改后其他设备上的登录会立即失效，当前设备保持登录。',
+    'pwd.current': '当前密码',
+    'pwd.new': '新密码',
+    'pwd.confirm': '确认新密码',
+    'pwd.save': '保存',
+    'pwd.saved': '密码已更新；其他设备已登出',
+    'pwd.failed': '修改密码失败',
+    'pwd.mismatch': '两次输入的新密码不一致',
+    'pwd.wrong': '当前密码不正确',
     'sidebar.title': '侧边栏显示',
     'sidebar.intro': '开启后，主页面左侧边栏显示「用户管理」入口；关闭后隐藏。',
     'sidebar.hidden': '「用户管理」当前已从左侧边栏隐藏，重新开启即可恢复显示。',
@@ -328,6 +338,16 @@ function (require) {
     'view.hidden': "Other users' workspaces hidden",
     'view.shown': "Other users' workspaces visible",
     'view.toggleFailed': 'Failed to toggle',
+    'pwd.title': 'Change password',
+    'pwd.intro': 'Update your own sign-in password. Other devices are signed out immediately after the change; this device stays signed in.',
+    'pwd.current': 'Current password',
+    'pwd.new': 'New password',
+    'pwd.confirm': 'Confirm new password',
+    'pwd.save': 'Save',
+    'pwd.saved': 'Password updated; other devices signed out',
+    'pwd.failed': 'Failed to change password',
+    'pwd.mismatch': 'The new passwords do not match',
+    'pwd.wrong': 'Current password is incorrect',
     'sidebar.title': 'Show in sidebar',
     'sidebar.intro': 'When enabled, the app sidebar shows a User management entry; when disabled it is hidden.',
     'sidebar.hidden': 'User management is currently hidden from the app sidebar. Turn this back on to restore it.',
@@ -483,10 +503,61 @@ function (require) {
   /** Ordinary-user section: identity + logout. */
   function AccountPanel(props) {
     var t = props.t
+    var currentState = useState('')
+    var current = currentState[0]
+    var setCurrent = currentState[1]
+    var newState = useState('')
+    var newPw = newState[0]
+    var setNewPw = newState[1]
+    var confirmState = useState('')
+    var confirm = confirmState[0]
+    var setConfirm = confirmState[1]
+    var busyState = useState(false)
+    var busy = busyState[0]
+    var setBusy = busyState[1]
+    var noticeState = useState({ kind: '', text: '' })
+    var notice = noticeState[0]
+    var setNotice = noticeState[1]
+
+    var submit = async function () {
+      if (newPw !== confirm) {
+        setNotice({ kind: 'error', text: t('pwd.mismatch') })
+        return
+      }
+      setBusy(true)
+      try {
+        await api('/api/auth/change-password', 'POST', { currentPassword: current, newPassword: newPw })
+        setCurrent('')
+        setNewPw('')
+        setConfirm('')
+        setNotice({ kind: 'success', text: t('pwd.saved') })
+      } catch (err) {
+        var message = err instanceof Error ? err.message : String(err)
+        if (message === 'incorrect password') setNotice({ kind: 'error', text: t('pwd.wrong') })
+        else setNotice({ kind: 'error', text: t('pwd.failed') + ': ' + message })
+      }
+      setBusy(false)
+    }
+
+    // Self-service password change: the route verifies the current password
+    // server-side and keeps this session alive; other devices are signed out.
+    var pwdCard = h('div', { className: 'dshlu-card' },
+      h('h3', null, t('pwd.title')),
+      h('p', { className: 'dshlu-switchdesc' }, t('pwd.intro')),
+      notice.text.length > 0 ? h('p', { className: 'dshlu-notice dshlu-notice--' + notice.kind }, notice.text) : null,
+      h('form', { className: 'dshlu-fields', onSubmit: function (e) {
+        e.preventDefault()
+        void submit()
+      } },
+        h(Input, { type: 'password', placeholder: t('pwd.current'), value: current, autoComplete: 'current-password', onChange: function (e) { setCurrent(e.target.value) } }),
+        h(Input, { type: 'password', placeholder: t('pwd.new'), value: newPw, autoComplete: 'new-password', onChange: function (e) { setNewPw(e.target.value) } }),
+        h(Input, { type: 'password', placeholder: t('pwd.confirm'), value: confirm, autoComplete: 'new-password', onChange: function (e) { setConfirm(e.target.value) } }),
+        h(Button, { variant: 'primary', size: 'sm', type: 'submit', disabled: busy || current.length === 0 || newPw.length === 0 || confirm.length === 0 }, t('pwd.save'))))
     return h('div', { className: 'dshlu-section' },
       h('h2', { className: 'dshlu-title' }, t('account.title')),
       h('p', { className: 'dshlu-intro' }, t('account.intro')),
-      AccountBar(t, props.me))
+      AccountBar(t, props.me),
+      pwdCard)
   }
 
   /** Admin section: user table + create card + dialogs + account bar. */

@@ -204,6 +204,33 @@ describe('settings-panel client factory', () => {
     expect(texts).toContain('view.title')
   })
 
+  it('shows the change-password card in the ordinary-user account panel', async () => {
+    const { ctx, sections } = makeCtx()
+    vi.stubGlobal('fetch', fetchMock)
+    fetchMock.mockResolvedValue({ ok: true, json: async () => ({ username: 'bob', isAdmin: false }), text: async () => '{}' })
+    factory(makeRequire()).apply(ctx)
+    await flush()
+    expect(sections).toHaveLength(1)
+    const element = deepRender((sections[0]!.render as (props: unknown) => unknown)(undefined))
+    const texts: string[] = []
+    const walk = (node: unknown): void => {
+      if (typeof node === 'string') { texts.push(node); return }
+      if (Array.isArray(node)) { for (const child of node) walk(child); return }
+      if (node !== null && typeof node === 'object') {
+        const record = node as { type?: unknown; props?: unknown; children?: unknown }
+        // Placeholders carry the field labels through the stubbed locale.
+        const props = record.props as { placeholder?: unknown } | null | undefined
+        if (props !== null && props !== undefined && typeof props.placeholder === 'string') texts.push(props.placeholder)
+        if (typeof record.type === 'function') walk((record.type as (props: unknown) => unknown)(record.props))
+        walk(record.children)
+      }
+    }
+    walk(element)
+    expect(texts).toContain('pwd.title')
+    expect(texts).toContain('pwd.current')
+    expect(texts).toContain('pwd.confirm')
+  })
+
   it('registers the ordinary-user 账户 section for non-admins', async () => {
     const { ctx, sections } = makeCtx()
     vi.stubGlobal('fetch', fetchMock)

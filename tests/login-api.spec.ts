@@ -12,7 +12,7 @@ import { credentialRef } from '@deepseek-ai/dsh-credentials'
 import { MemoryCredentials } from './memory-credentials.ts'
 import { SessionStore } from '../src/session.ts'
 import { UserStore } from '../src/users.ts'
-import { createLoginHandler, createLogoutHandler, createLogoutRedirectHandler, createSetupHandler } from '../src/login-api.ts'
+import { createChangePasswordHandler, createLoginHandler, createLogoutHandler, createLogoutRedirectHandler, createSetupHandler } from '../src/login-api.ts'
 import { COOKIE_NAME, extractSessionToken } from '../src/auth.ts'
 import { TrustedHosts } from '../src/hosts.ts'
 
@@ -105,6 +105,16 @@ async function registerAuthRoutes(ctx: Context, users: UserStore, store: Session
     kind: 'exact', path: '/api/auth/setup',
     handler: createSetupHandler({ users, store, sessionTtl: 3600 }),
   }), 'setup')
+  ctx.effect(() => ctx.webServer.register({
+    kind: 'exact', path: '/api/auth/change-password',
+    handler: createChangePasswordHandler({ users, store }),
+  }), 'change password')
+}
+
+async function loginCookie(port: number, username: string, password: string): Promise<string> {
+  const res = await postJson(port, '/api/auth/login', { username, password })
+  expect(res.status).toBe(200)
+  return res.headers.get('set-cookie')!.split(';')[0]!
 }
 
 describe('POST /api/auth/login', () => {
@@ -303,5 +313,79 @@ describe('GET /logout', () => {
     const res = await fetch(`http://127.0.0.1:${String(port)}/logout`, { redirect: 'manual' })
     expect(res.status).toBe(302)
     expect(res.headers.get('location')).toBe('/login')
+  })
+})
+
+describe('POST /api/auth/change-password', () => {
+  it('rejects anonymous callers and non-POST methods', { timeout: 60_000 }, async () => {
+    const { ctx, port, users } = await bootWithCreds()
+    await users.create('alice', 's3cret', true)
+    const store = new SessionStore(3600)
+    await registerAuthRoutes(ctx, users, store)
+    const anon = await postJson(port, '/api/auth/change-password', { currentPassword: 's3cret', newPassword: 'newpw' })
+    expect(anon.status).toBe(401)
+    expect(anon.json).toEqual({ error: 'not signed in' })
+    const cookie = await loginCookie(port, 'alice', 's3cret')
+    const status = await new Promise<number>((resolve, reject) => {
+      const req = httpRequest({ port, path: '/api/auth/change-password', method: 'GET', headers: { Cookie: cookie } }, (res) => {
+        res.resume()
+        resolve(res.statusCode ?? 0)
+      })
+      req.on('error', reject)
+      req.end()
+    })
+    expect(status).toBe(405)
+  })
+
+  it('rejects a wrong current password and leaves the hash alone', { timeout: 60_000 }, async () => {
+    const { ctx, port, users } = await bootWithCreds()
+    await users.create('alice', 's3cret', true)
+    const store = new SessionStore(3600)
+    await registerAuthRoutes(ctx, users, store)
+    const cookie = await loginCookie(port, 'alice', 's3cret')
+    const res = await postJson(port, '/api/auth/change-password', { currentPassword: 'wrong', newPassword: 'newpw' }, cookie)
+    expect(res.status).toBe(401)
+    expect(res.json).toEqual({ error: 'incorrect password' })
+    expect(await users.verify('alice', 's3cret')).toBeDefined()
+    expect(await users.verify('alice', 'newpw')).toBeUndefined()
+  })
+
+  it('rejects malformed bodies and empty new passwords', { timeout: 60_000 }, async () => {
+    const { ctx, port, users } = await bootWithCreds()
+    await users.create('alice', 's3cret', true)
+    const store = new SessionStore(3600)
+    await registerAuthRoutes(ctx, users, store)
+    const cookie = await loginCookie(port, 'alice', 's3cret')
+    for (const body of [{ currentPassword: 's3cret' }, { newPassword: 'newpw' }, { currentPassword: 's3cret', newPassword: '' }, { currentPassword: 1, newPassword: 'x' }]) {
+      const res = await postJson(port, '/api/auth/change-password', body, cookie)
+      expect(res.status).toBe(400)
+    }
+  })
+
+  it('changes the password, keeps the calling session, kills other devices', { timeout: 60_000 }, async () => {
+    const { ctx, port, users } = await bootWithCreds()
+    await users.create('bob', 'bobpw', false)
+    const store = new SessionStore(3600)
+    await registerAuthRoutes(ctx, users, store)
+    const otherCookie = await loginCookie(port, 'bob', 'bobpw')
+    const thisCookie = await loginCookie(port, 'bob', 'bobpw')
+    const otherToken = extractSessionToken(otherCookie)!
+    const thisToken = extractSessionToken(thisCookie)!
+
+    const res = await postJson(port, '/api/auth/change-password', { currentPassword: 'bobpw', newPassword: 'newpw' }, thisCookie)
+    expect(res.status).toBe(200)
+    expect(res.json).toEqual({ ok: true })
+
+    // The other device is signed out; the caller stays signed in.
+    expect(store.verify(otherToken)).toBeUndefined()
+    expect(store.verify(thisToken)).toMatchObject({ user: 'bob' })
+
+    // The new password works, the old one no longer does.
+    expect(await users.verify('bob', 'newpw')).toBeDefined()
+    expect(await users.verify('bob', 'bobpw')).toBeUndefined()
+    const relog = await postJson(port, '/api/auth/login', { username: 'bob', password: 'newpw' })
+    expect(relog.status).toBe(200)
+    const relogOld = await postJson(port, '/api/auth/login', { username: 'bob', password: 'bobpw' })
+    expect(relogOld.status).toBe(401)
   })
 })

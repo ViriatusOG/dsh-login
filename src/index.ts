@@ -23,7 +23,7 @@ import { WIRE_SURFACE_DSH_VERSION } from './api-filter.ts'
 import { DefaultWorkspaceProvisioner, userSandboxDir, type WorkspaceRegistryLike } from './provision.ts'
 import { createHostSessionApi, createHostSessionSource, tryGetService } from './host-session-access.ts'
 import { probeOwnedSessionIds } from './bridge-list-filter.ts'
-import { createLoginHandler, createLogoutHandler, createLogoutRedirectHandler, createSetupHandler } from './login-api.ts'
+import { createChangePasswordHandler, createLoginHandler, createLogoutHandler, createLogoutRedirectHandler, createSetupHandler } from './login-api.ts'
 import { createAdminRoutes } from './admin-api.ts'
 import { renderLoginPage, renderSetupPage } from './login-page.ts'
 import { provideWebRuntime, resolveDistIndex } from './web-runtime.ts'
@@ -177,6 +177,13 @@ export function apply(ctx: Context, config: Config): void {
     path: '/api/auth/logout',
     handler: createLogoutHandler(store),
   }), 'dsh-login: /api/auth/logout')
+  // Self-service password change: any signed-in user may rotate their own
+  // password (the admin panel's reset remains for other users).
+  ctx.effect(() => ctx.webServer.register({
+    kind: 'exact',
+    path: '/api/auth/change-password',
+    handler: createChangePasswordHandler({ users, store }),
+  }), 'dsh-login: /api/auth/change-password')
   // Link-friendly logout: same revocation, but answers with a redirect so
   // plain <a href="/logout"> entries (e.g. the admin page topbar) work.
   ctx.effect(() => ctx.webServer.register({
