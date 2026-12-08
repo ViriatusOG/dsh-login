@@ -2,11 +2,15 @@
 
 Sign-in and separate user accounts for the [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (DSH) web UI.
 
-This is a fork of [islibaodong/dsh-login](https://github.com/islibaodong/dsh-login) with the sign-in and setup pages in English, plus fork-only multi-user features: per-user workspace folders, an admin-settable workspace root, and a per-admin "hide other users' workspaces" view switch. Everything else is upstream's code. The package keeps its upstream name, `@islibaodong/dsh-login`, so it replaces the upstream copy in place.
+This is a fork of [islibaodong/dsh-login](https://github.com/islibaodong/dsh-login) with the sign-in and setup pages in English, plus fork-only multi-user features: per-user workspace folders, an admin-settable workspace root, a per-admin "hide other users' workspaces" view switch, and self-service password change. Everything else is upstream's code. The package keeps its upstream name, `@islibaodong/dsh-login`, so it replaces the upstream copy in place.
 
 | Sign-in page | Settings → Users |
 |:---:|:---:|
 | ![Sign-in page](images/login.png) | ![User management](images/users.png) |
+
+| Sign-in & access (workspace root, view switches) | Self-service password change |
+|:---:|:---:|
+| ![Sign-in and access settings](images/users-access.png) | ![Change password card](images/account-password.png) |
 
 ## Why
 
@@ -43,7 +47,9 @@ Removing the plugin keeps the accounts (they live in DSH's credential store), so
 
 ## User folders
 
-As admin, open **Settings → Users** and find **Default user workspace**:
+As admin, open **Settings → Users** and find **Default user workspace** (bottom of the page, under **Sign-in & access**):
+
+![Sign-in & access block: default user workspace, workspace root folder, remote access, sidebar visibility](images/users-access.png)
 
 1. Leave the switch on. Each ordinary user then gets a workspace the first time they open the app, with a starter chat in it.
 2. Under **Workspace root folder**, enter an absolute path on the server (for example `/srv/dsh/workspaces`) and press **Save**. The folder is created if it doesn't exist.
@@ -55,6 +61,14 @@ Each user's workspace is `<root folder>/<username>`. Users create folders for th
 - **Reset to default** goes back to `<DSH_HOME>/workspaces`, or to the `workspaceRoot` value in the plugin config if you set one.
 
 This controls where workspaces are created and which ones users see. It is not an OS-level sandbox: a user's agent and terminal still run as the server's account (see below).
+
+## Change your own password
+
+Every signed-in user — admin included — can rotate their own password under **Settings → Account**:
+
+![Account panel with the change-password card: current, new and confirmation fields](images/account-password.png)
+
+Enter the current password plus the new one twice. The server verifies the current password before it swaps the hash, and on success every *other* device signed in as that user is logged out at once — the device making the change stays signed in, so you never get bounced to the login page mid-flow. Admins who need to change *someone else's* password still use **Settings → Users → Reset password**, which signs that user out everywhere.
 
 ## Good to know
 
@@ -75,7 +89,7 @@ This controls where workspaces are created and which ones users see. It is not a
 
 ## Keeping up with upstream
 
-Versions are upstream's plus `-en.N` (this one is `0.4.1-en.1`, tracking upstream **0.3.18** — the last upstream release pinned to DSH 0.2.2-rc.5; upstream 0.3.19+ adapt to the 0.2.3-alpha line and are deliberately not merged until the server runs one of those). For a new upstream release:
+Versions are upstream's plus `-en.N` (this one is `0.5.0-en.1`, tracking upstream **0.3.18** — the last upstream release pinned to DSH 0.2.2-rc.5; upstream 0.3.19+ adapt to the 0.2.3-alpha line and are deliberately not merged until the server runs one of those). For a new upstream release:
 
 1. Merge upstream into `master`.
 2. If `src/login-page.ts` changed, re-apply the English text.
