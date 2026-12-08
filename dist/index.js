@@ -582,6 +582,69 @@ var WorkspaceRootSetting = class {
   }
 };
 
+// src/admin-view.ts
+import { mkdir as mkdir6, writeFile as writeFile6 } from "node:fs/promises";
+import { readFileSync as readFileSync6 } from "node:fs";
+import { dirname as dirname6 } from "node:path";
+var SAVE_DEBOUNCE_MS6 = 200;
+var AdminViewSettings = class {
+  constructor(filePath) {
+    this.filePath = filePath;
+    try {
+      const parsed = JSON.parse(readFileSync6(filePath, "utf8"));
+      if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)) {
+        for (const [username, value] of Object.entries(parsed)) {
+          if (value === true && username !== "") this.hide.set(username, true);
+        }
+      }
+    } catch {
+    }
+  }
+  filePath;
+  /** username → hide-other-users'-workspaces; absent key = show everything. */
+  hide = /* @__PURE__ */ new Map();
+  saveTimer;
+  /** Tail of a single serialized write queue; writes never overlap. */
+  saving = Promise.resolve();
+  /** Whether `username` has hidden other users' workspaces. */
+  isHidden(username) {
+    return this.hide.get(username) === true;
+  }
+  /** Set the flag for `username` (`false` clears it) and persist. */
+  setHidden(username, hidden) {
+    if (username === "") return;
+    if (hidden) this.hide.set(username, true);
+    else this.hide.delete(username);
+    this.scheduleSave();
+  }
+  /** Force the pending save; resolves when the queued write settled. */
+  async flush() {
+    if (this.saveTimer !== void 0) {
+      clearTimeout(this.saveTimer);
+      this.saveTimer = void 0;
+    }
+    this.saving = this.saving.then(() => this.writeNow());
+    await this.saving;
+  }
+  scheduleSave() {
+    if (this.saveTimer !== void 0) return;
+    this.saveTimer = setTimeout(() => {
+      this.saveTimer = void 0;
+      this.saving = this.saving.then(() => this.writeNow());
+    }, SAVE_DEBOUNCE_MS6);
+  }
+  async writeNow() {
+    try {
+      await mkdir6(dirname6(this.filePath), { recursive: true });
+      const payload = {};
+      for (const [username, hidden] of this.hide) if (hidden) payload[username] = true;
+      await writeFile6(this.filePath, `${JSON.stringify(payload)}
+`, "utf8");
+    } catch {
+    }
+  }
+};
+
 // src/remote-web-ui-compat.ts
 var REMOTE_WEB_UI_NAMESPACE = "remote-web-ui";
 var RemoteWebUiCompat = class {
@@ -641,7 +704,7 @@ async function applyWithRetry(compat, enabled, publicBaseUrl, attempts = 60, del
 
 // src/gateway.ts
 import { readFile as readFile2 } from "node:fs/promises";
-import { dirname as dirname6 } from "node:path";
+import { dirname as dirname7 } from "node:path";
 
 // src/serve-static.ts
 import { readFile } from "node:fs/promises";
@@ -1221,7 +1284,7 @@ function createAuthorizeIndex(ctx) {
   };
 }
 function createGatewayHandler(ctx, config, store) {
-  const distRoot = dirname6(config.distIndex);
+  const distRoot = dirname7(config.distIndex);
   const renderIndex = indexRenderer(ctx, config.distIndex);
   const authorizeIndex = createAuthorizeIndex(ctx);
   return async (req, res) => {
@@ -1978,53 +2041,79 @@ function guardedIds(args) {
 }
 function wrapFollowSource(source, peer, deps, warn) {
   const user = peerUser(peer);
-  if (user === void 0 || user.isAdmin) return source;
+  if (user === void 0) return source;
+  const hideOthers = user.isAdmin && deps.adminHide?.(user.username) === true;
+  if (user.isAdmin && !hideOthers) return source;
   if (typeof source !== "object" || source === null) return source;
   if (typeof source[Symbol.asyncIterator] !== "function") {
     warn("dsh-login: workspace.follow guard skipped \u2014 upstream stream handle is not async-iterable");
     return source;
   }
-  return filterWorkspaceFollowFrames(source, deps, user);
+  return filterWorkspaceFollowFrames(source, deps, user, hideOthers ? "hide-others" : "owner");
 }
-async function* filterWorkspaceFollowFrames(source, deps, user) {
+async function* filterWorkspaceFollowFrames(source, deps, user, mode = "owner") {
   const model = /* @__PURE__ */ new Map();
   const delivered = /* @__PURE__ */ new Set();
   let order = [];
   let archived = [];
   let pinned = [];
   const stringList = (value) => Array.isArray(value) ? value.filter((entry) => typeof entry === "string" && entry !== "") : [];
+  const sessionIdsOf = (item) => stringList(item.sessionIds);
   const ownsWorkspace = (item, owned) => {
     const workspaceId = item.workspaceId;
     if (typeof workspaceId !== "string" || workspaceId === "") return false;
     if (deps.ownership.lookup(workspaceId) === user.username) return true;
-    for (const sessionId of stringList(item.sessionIds)) {
+    for (const sessionId of sessionIdsOf(item)) {
       if (owned.has(sessionId)) return true;
     }
     return false;
   };
+  const visibleWorkspace = (item, owned) => {
+    if (mode === "owner") return ownsWorkspace(item, owned);
+    const workspaceId = item.workspaceId;
+    if (typeof workspaceId !== "string" || workspaceId === "") return false;
+    const owner = deps.ownership.lookup(workspaceId);
+    if (owner === void 0 || owner === user.username) return true;
+    for (const sessionId of sessionIdsOf(item)) {
+      if (owned.has(sessionId)) return true;
+    }
+    return false;
+  };
+  const hiddenSessionIds = (owned) => {
+    const hidden = /* @__PURE__ */ new Set();
+    if (mode !== "hide-others") return hidden;
+    for (const item of model.values()) {
+      if (visibleWorkspace(item, owned)) continue;
+      for (const sessionId of sessionIdsOf(item)) hidden.add(sessionId);
+    }
+    return hidden;
+  };
+  const keepSessionList = (ids, owned) => mode === "owner" ? ids.filter((sessionId) => owned.has(sessionId)) : ids.filter((sessionId) => !hiddenSessionIds(owned).has(sessionId));
   const narrowItem = (item, owned) => ({
     ...item,
-    sessionIds: stringList(item.sessionIds).filter((sessionId) => owned.has(sessionId))
+    // 'owner' narrows to the owned sessions; 'hide-others' keeps the full
+    // session list — a visible workspace's contents are the admin's to see.
+    sessionIds: mode === "owner" ? sessionIdsOf(item).filter((sessionId) => owned.has(sessionId)) : sessionIdsOf(item)
   });
   const filteredBaseline = (owned) => {
     const ids = order.length > 0 ? order : [...model.keys()];
     const items = [];
     for (const id of ids) {
       const item = model.get(id);
-      if (item !== void 0 && ownsWorkspace(item, owned)) items.push(narrowItem(item, owned));
+      if (item !== void 0 && visibleWorkspace(item, owned)) items.push(narrowItem(item, owned));
     }
     return {
       type: "replace",
       value: {
         items,
-        archivedSessionIds: archived.filter((sessionId) => owned.has(sessionId)),
-        pinnedSessionIds: pinned.filter((sessionId) => owned.has(sessionId))
+        archivedSessionIds: keepSessionList(archived, owned),
+        pinnedSessionIds: keepSessionList(pinned, owned)
       }
     };
   };
   const visibleId = (id, owned) => {
     const item = model.get(id);
-    return item !== void 0 && ownsWorkspace(item, owned);
+    return item !== void 0 && visibleWorkspace(item, owned);
   };
   for await (const raw of source) {
     if (typeof raw !== "object" || raw === null) continue;
@@ -2047,7 +2136,7 @@ async function* filterWorkspaceFollowFrames(source, deps, user) {
           const workspaceId = item.workspaceId;
           if (typeof workspaceId !== "string" || workspaceId === "") continue;
           model.set(workspaceId, item);
-          if (ownsWorkspace(item, owned)) {
+          if (visibleWorkspace(item, owned)) {
             delivered.add(workspaceId);
             items.push(narrowItem(item, owned));
           }
@@ -2057,8 +2146,8 @@ async function* filterWorkspaceFollowFrames(source, deps, user) {
           value: {
             ...baseline,
             items,
-            archivedSessionIds: archived.filter((sessionId) => owned.has(sessionId)),
-            pinnedSessionIds: pinned.filter((sessionId) => owned.has(sessionId))
+            archivedSessionIds: keepSessionList(archived, owned),
+            pinnedSessionIds: keepSessionList(pinned, owned)
           }
         };
         break;
@@ -2070,7 +2159,7 @@ async function* filterWorkspaceFollowFrames(source, deps, user) {
         const workspaceId = item.workspaceId;
         if (typeof workspaceId !== "string" || workspaceId === "") continue;
         model.set(workspaceId, item);
-        if (ownsWorkspace(item, owned)) {
+        if (visibleWorkspace(item, owned)) {
           delivered.add(workspaceId);
           yield { type: "upsert", workspace: narrowItem(item, owned) };
         } else if (delivered.has(workspaceId)) {
@@ -2106,12 +2195,12 @@ async function* filterWorkspaceFollowFrames(source, deps, user) {
       }
       case "archived": {
         archived = stringList(frame.archivedSessionIds);
-        yield { type: "archived", archivedSessionIds: archived.filter((sessionId) => owned.has(sessionId)) };
+        yield { type: "archived", archivedSessionIds: keepSessionList(archived, owned) };
         break;
       }
       case "pinned": {
         pinned = stringList(frame.pinnedSessionIds);
-        yield { type: "pinned", pinnedSessionIds: pinned.filter((sessionId) => owned.has(sessionId)) };
+        yield { type: "pinned", pinnedSessionIds: keepSessionList(pinned, owned) };
         break;
       }
       default:
@@ -2121,7 +2210,7 @@ async function* filterWorkspaceFollowFrames(source, deps, user) {
 }
 
 // src/provision.ts
-import { mkdir as mkdir6 } from "node:fs/promises";
+import { mkdir as mkdir7 } from "node:fs/promises";
 import { join as join2 } from "node:path";
 function sandboxSegment(username) {
   return username.split(/[/\\]/).join("_").replace(/\.\.+/g, "_").replace(/^\.+/, "_").replace(/[^A-Za-z0-9._-]/g, "_").replace(/_+/g, "_").replace(/^_+|_+$/g, "").slice(0, 96) || "user";
@@ -2173,7 +2262,7 @@ var DefaultWorkspaceProvisioner = class {
     let workspaceId = this.pending.get(key);
     if (workspaceId === void 0) {
       const dir = userSandboxDir(root, username);
-      await mkdir6(dir, { recursive: true });
+      await mkdir7(dir, { recursive: true });
       const workspace = await registry.create(dir, this.deps.title ?? username);
       workspaceId = workspace.id;
       this.pending.set(key, workspaceId);
@@ -2368,7 +2457,7 @@ function createSetupHandler(deps) {
 }
 
 // src/admin-api.ts
-import { mkdir as mkdir7 } from "node:fs/promises";
+import { mkdir as mkdir8 } from "node:fs/promises";
 function requireSession(deps, req) {
   const token = extractSessionToken(req.headers.cookie);
   return token === void 0 ? void 0 : deps.store.verify(token);
@@ -2546,7 +2635,7 @@ function createAdminRoutes(deps) {
     const next = body.path.trim() === "" ? rootSetting.fallback : normalizeWorkspaceRoot(body.path);
     if (next === void 0) return sendJson(res, 400, { error: "path must be absolute" });
     try {
-      await mkdir7(next, { recursive: true });
+      await mkdir8(next, { recursive: true });
     } catch (err) {
       return sendJson(res, 400, { error: `cannot create folder: ${err instanceof Error ? err.message : String(err)}` });
     }
@@ -2565,11 +2654,23 @@ function createAdminRoutes(deps) {
     if (deps.onRemoteWebUiApply !== void 0) applied = await deps.onRemoteWebUiApply(body.enabled);
     return sendJson(res, 200, { ok: true, enabled: remoteSetting.get(), applied });
   } };
+  const adminView = deps.adminViewSettings;
+  const adminViewRoute = adminView === void 0 ? void 0 : { kind: "exact", path: "/api/auth/admin/settings/hide-other-workspaces", handler: async (req, res) => {
+    const session = requireAdmin(deps, req, res);
+    if (session === void 0) return;
+    if (req.method === "GET") return sendJson(res, 200, { hidden: adminView.isHidden(session.user) });
+    if (req.method !== "POST") return sendJson(res, 405, { error: "method not allowed" });
+    const body = await readJsonObject(req);
+    if (body === null || typeof body.hidden !== "boolean") return sendJson(res, 400, { error: "bad request" });
+    adminView.setHidden(session.user, body.hidden);
+    return sendJson(res, 200, { ok: true, hidden: adminView.isHidden(session.user) });
+  } };
   const routes = [me, capabilitiesRoute, usersRoute, userPassword, userRemove, userDisable];
   if (hostsRoute !== void 0) routes.push(hostsRoute);
   if (settingRoute !== void 0) routes.push(settingRoute);
   if (rootSettingRoute !== void 0) routes.push(rootSettingRoute);
   if (remoteSettingRoute !== void 0) routes.push(remoteSettingRoute);
+  if (adminViewRoute !== void 0) routes.push(adminViewRoute);
   return routes;
 }
 
@@ -2577,7 +2678,7 @@ function createAdminRoutes(deps) {
 var package_default = {
   name: "@islibaodong/dsh-login",
   description: "Multi-user authentication gateway plugin for the DSH Web GUI, with per-role whole-UI gating",
-  version: "0.3.13-en.2",
+  version: "0.4.0-en.1",
   type: "module",
   main: "dist/index.js",
   exports: {
@@ -3619,6 +3720,7 @@ function apply(ctx, config) {
   const hosts = new TrustedHosts(join4(dataDir, "trusted-hosts.json"));
   const defaultWorkspaceSetting = new DefaultWorkspaceSetting(join4(dataDir, "settings.json"), config.defaultWorkspace);
   const remoteWebUiSetting = new BooleanSetting(join4(dataDir, "settings-remote-web-ui.json"), config.remoteWebUiCompat);
+  const adminView = new AdminViewSettings(join4(dataDir, "admin-view.json"));
   const remoteWebUiCompat = new RemoteWebUiCompat({
     getSettings: () => ctx.get("settings")
   });
@@ -3669,7 +3771,7 @@ function apply(ctx, config) {
     path: "/logout",
     handler: createLogoutRedirectHandler(store)
   }), "dsh-login: /logout");
-  for (const route of createAdminRoutes({ users, store, hosts, defaultWorkspaceSetting, workspaceRootSetting, remoteWebUiSetting, remoteWebUiCompat, onRemoteWebUiApply: (enabled) => applyWithRetry(remoteWebUiCompat, enabled, config.remoteWebUiPublicBaseUrl, 3, 50) })) {
+  for (const route of createAdminRoutes({ users, store, hosts, defaultWorkspaceSetting, workspaceRootSetting, remoteWebUiSetting, remoteWebUiCompat, adminViewSettings: adminView, onRemoteWebUiApply: (enabled) => applyWithRetry(remoteWebUiCompat, enabled, config.remoteWebUiPublicBaseUrl, 3, 50) })) {
     ctx.effect(() => ctx.webServer.register(route), `dsh-login: ${route.path}`);
   }
   const bootCompat = applyWithRetry(remoteWebUiCompat, remoteWebUiSetting.get(), config.remoteWebUiPublicBaseUrl);
@@ -3710,7 +3812,8 @@ function apply(ctx, config) {
     const guardDeps = {
       store,
       ownership,
-      sessionSource: () => createHostSessionSource(ctx)
+      sessionSource: () => createHostSessionSource(ctx),
+      adminHide: (username) => adminView.isHidden(username)
     };
     ctx.inject(["connection", "typertGateway"], (fork) => {
       fork.effect(() => {
@@ -3728,7 +3831,7 @@ function apply(ctx, config) {
   ctx.effect(() => ctx.on("webserver/index-inject", (table) => {
     table.push({ kind: "script", placement: "head", text: sessionBaselineScript });
   }), "dsh-login: capability baseline injection");
-  ctx.effect(() => () => Promise.all([store.flush(), ownership.flush(), hosts.flush(), defaultWorkspaceSetting.flush(), workspaceRootSetting.flush(), remoteWebUiSetting.flush()]), "dsh-login: sessions + ownership + hosts + settings flush");
+  ctx.effect(() => () => Promise.all([store.flush(), ownership.flush(), hosts.flush(), defaultWorkspaceSetting.flush(), workspaceRootSetting.flush(), remoteWebUiSetting.flush(), adminView.flush()]), "dsh-login: sessions + ownership + hosts + settings flush");
 }
 export {
   Config,

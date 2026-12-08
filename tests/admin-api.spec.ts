@@ -17,6 +17,7 @@ import { TrustedHosts } from '../src/hosts.ts'
 import { DefaultWorkspaceSetting } from '../src/workspace-setting.ts'
 import { BooleanSetting } from '../src/boolean-setting.ts'
 import { WorkspaceRootSetting } from '../src/workspace-root-setting.ts'
+import { AdminViewSettings } from '../src/admin-view.ts'
 
 let root: string | undefined
 let context: Context | undefined
@@ -41,6 +42,7 @@ async function boot(seed?: { rootPassword?: string; compat?: { onApply?: (enable
   setting: DefaultWorkspaceSetting
   compatSetting: BooleanSetting
   rootSetting: WorkspaceRootSetting
+  adminView: AdminViewSettings
   root: string
 }> {
   root = await mkdtemp(join(tmpdir(), 'dsh-login-admin-'))
@@ -73,18 +75,19 @@ async function boot(seed?: { rootPassword?: string; compat?: { onApply?: (enable
   const setting = new DefaultWorkspaceSetting(join(root, 'settings.json'), true)
   const compatSetting = new BooleanSetting(join(root, 'settings-remote-web-ui.json'), true)
   const rootSetting = new WorkspaceRootSetting(join(root, 'settings-workspace-root.json'), join(root, 'workspaces'))
+  const adminView = new AdminViewSettings(join(root, 'admin-view.json'))
   if (seed?.rootPassword !== undefined) await users.create('root', seed.rootPassword, true)
   await users.create('bob', 'bobpw', false)
-  ctx_routes(context, users, store, hosts, setting, compatSetting, seed?.compat?.onApply, rootSetting)
-  return { ctx: context, port: context.webServer.port, users, store, hosts, setting, compatSetting, rootSetting, root }
+  ctx_routes(context, users, store, hosts, setting, compatSetting, seed?.compat?.onApply, rootSetting, adminView)
+  return { ctx: context, port: context.webServer.port, users, store, hosts, setting, compatSetting, rootSetting, adminView, root }
 }
 
-function ctx_routes(ctx: Context, users: UserStore, store: SessionStore, hosts?: TrustedHosts, setting?: DefaultWorkspaceSetting, compatSetting?: BooleanSetting, onRemoteWebUiApply?: (enabled: boolean) => Promise<string>, workspaceRootSetting?: WorkspaceRootSetting): void {
+function ctx_routes(ctx: Context, users: UserStore, store: SessionStore, hosts?: TrustedHosts, setting?: DefaultWorkspaceSetting, compatSetting?: BooleanSetting, onRemoteWebUiApply?: (enabled: boolean) => Promise<string>, workspaceRootSetting?: WorkspaceRootSetting, adminViewSettings?: AdminViewSettings): void {
   ctx.effect(() => ctx.webServer.register({
     kind: 'exact', path: '/api/auth/login',
     handler: createLoginHandler({ users, store, sessionTtl: 3600 }),
   }), 'login')
-  for (const route of createAdminRoutes({ users, store, hosts, defaultWorkspaceSetting: setting, workspaceRootSetting, remoteWebUiSetting: compatSetting, onRemoteWebUiApply })) {
+  for (const route of createAdminRoutes({ users, store, hosts, defaultWorkspaceSetting: setting, workspaceRootSetting, remoteWebUiSetting: compatSetting, adminViewSettings, onRemoteWebUiApply })) {
     ctx.effect(() => ctx.webServer.register(route), `admin: ${route.path}`)
   }
 }
@@ -508,5 +511,45 @@ describe('GET /admin (removed standalone page)', () => {
     // webserver itself answers 404 for admin and ordinary sessions alike.
     expect((await req(port, 'GET', '/admin', undefined, cookie)).status).toBe(404)
     expect((await req(port, 'GET', '/admin')).status).toBe(404)
+  })
+})
+
+describe('/api/auth/admin/settings/hide-other-workspaces', () => {
+  it('reads the per-admin flag (default off) and toggles it live for an admin', { timeout: 60_000 }, async () => {
+    const { port, adminView } = await boot({ rootPassword: 'rootpw' })
+    const cookie = await loginCookie(port, 'root', 'rootpw')
+    // Default off: every admin sees everything.
+    expect((await req(port, 'GET', '/api/auth/admin/settings/hide-other-workspaces', undefined, cookie)).json).toEqual({ hidden: false })
+    // Turn on.
+    const on = await req(port, 'POST', '/api/auth/admin/settings/hide-other-workspaces', { hidden: true }, cookie)
+    expect(on.status).toBe(200)
+    expect(on.json).toEqual({ ok: true, hidden: true })
+    expect(adminView.isHidden('root')).toBe(true)
+    expect((await req(port, 'GET', '/api/auth/admin/settings/hide-other-workspaces', undefined, cookie)).json).toEqual({ hidden: true })
+    // Turn back off.
+    expect((await req(port, 'POST', '/api/auth/admin/settings/hide-other-workspaces', { hidden: false }, cookie)).json).toEqual({ ok: true, hidden: false })
+    expect(adminView.isHidden('root')).toBe(false)
+    await adminView.flush()
+  })
+
+  it('keeps each admin\'s flag separate', { timeout: 60_000 }, async () => {
+    const { port, users } = await boot({ rootPassword: 'rootpw' })
+    await users.create('admin2', 'admin2pw', true)
+    const rootCookie = await loginCookie(port, 'root', 'rootpw')
+    const admin2Cookie = await loginCookie(port, 'admin2', 'admin2pw')
+    expect((await req(port, 'POST', '/api/auth/admin/settings/hide-other-workspaces', { hidden: true }, rootCookie)).json).toEqual({ ok: true, hidden: true })
+    // admin2's own view is untouched by root's preference.
+    expect((await req(port, 'GET', '/api/auth/admin/settings/hide-other-workspaces', undefined, admin2Cookie)).json).toEqual({ hidden: false })
+  })
+
+  it('rejects bad input, is admin-gated (403), and anonymous (401)', { timeout: 60_000 }, async () => {
+    const { port } = await boot({ rootPassword: 'rootpw' })
+    const rootCookie = await loginCookie(port, 'root', 'rootpw')
+    expect((await req(port, 'POST', '/api/auth/admin/settings/hide-other-workspaces', { hidden: 'yes' }, rootCookie)).status).toBe(400)
+    expect((await req(port, 'POST', '/api/auth/admin/settings/hide-other-workspaces', {}, rootCookie)).status).toBe(400)
+    const bobCookie = await loginCookie(port, 'bob', 'bobpw')
+    expect((await req(port, 'GET', '/api/auth/admin/settings/hide-other-workspaces', undefined, bobCookie)).status).toBe(403)
+    expect((await req(port, 'POST', '/api/auth/admin/settings/hide-other-workspaces', { hidden: true }, bobCookie)).status).toBe(403)
+    expect((await req(port, 'GET', '/api/auth/admin/settings/hide-other-workspaces')).status).toBe(401)
   })
 })

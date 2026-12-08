@@ -13,6 +13,7 @@ import { OwnershipIndex } from './ownership.ts'
 import { TrustedHosts } from './hosts.ts'
 import { DefaultWorkspaceSetting } from './workspace-setting.ts'
 import { WorkspaceRootSetting } from './workspace-root-setting.ts'
+import { AdminViewSettings } from './admin-view.ts'
 import { BooleanSetting } from './boolean-setting.ts'
 import { applyWithRetry, RemoteWebUiCompat, type RemoteWebUiCompatDeps } from './remote-web-ui-compat.ts'
 import { createGatewayHandler } from './gateway.ts'
@@ -105,6 +106,9 @@ export function apply(ctx: Context, config: Config): void {
   // not installed. The toggle is settings-backed + hot-reloaded by that plugin,
   // so flipping it at runtime takes effect immediately and persists.
   const remoteWebUiSetting = new BooleanSetting(join(dataDir, 'settings-remote-web-ui.json'), config.remoteWebUiCompat)
+  // Per-admin sidebar view preferences (currently: hide other users'
+  // workspaces). Read live by the dispatch-seam guard per stream open.
+  const adminView = new AdminViewSettings(join(dataDir, 'admin-view.json'))
   const remoteWebUiCompat = new RemoteWebUiCompat({
     getSettings: () => ctx.get('settings') as unknown as ReturnType<RemoteWebUiCompatDeps['getSettings']>,
   })
@@ -179,7 +183,7 @@ export function apply(ctx: Context, config: Config): void {
     path: '/logout',
     handler: createLogoutRedirectHandler(store),
   }), 'dsh-login: /logout')
-  for (const route of createAdminRoutes({ users, store, hosts, defaultWorkspaceSetting, workspaceRootSetting, remoteWebUiSetting, remoteWebUiCompat, onRemoteWebUiApply: (enabled) => applyWithRetry(remoteWebUiCompat, enabled, config.remoteWebUiPublicBaseUrl, 3, 50) })) {
+  for (const route of createAdminRoutes({ users, store, hosts, defaultWorkspaceSetting, workspaceRootSetting, remoteWebUiSetting, remoteWebUiCompat, adminViewSettings: adminView, onRemoteWebUiApply: (enabled) => applyWithRetry(remoteWebUiCompat, enabled, config.remoteWebUiPublicBaseUrl, 3, 50) })) {
     ctx.effect(() => ctx.webServer.register(route), `dsh-login: ${route.path}`)
   }
   // Boot-time application of the remote-web-ui compatibility toggle. Deferred
@@ -253,6 +257,7 @@ export function apply(ctx: Context, config: Config): void {
       store,
       ownership,
       sessionSource: () => createHostSessionSource(ctx),
+      adminHide: (username) => adminView.isHidden(username),
     }
     ctx.inject(['connection', 'typertGateway'], (fork) => {
       fork.effect(() => {
@@ -282,5 +287,5 @@ export function apply(ctx: Context, config: Config): void {
   // Teardown: flush any pending ownership-index / trusted-hosts writes to
   // disk. Returning the Promise lets Cordis await it on stop so a freshly
   // learned host (debounce still pending) is not dropped (review #3).
-  ctx.effect(() => () => Promise.all([store.flush(), ownership.flush(), hosts.flush(), defaultWorkspaceSetting.flush(), workspaceRootSetting.flush(), remoteWebUiSetting.flush()]), 'dsh-login: sessions + ownership + hosts + settings flush')
+  ctx.effect(() => () => Promise.all([store.flush(), ownership.flush(), hosts.flush(), defaultWorkspaceSetting.flush(), workspaceRootSetting.flush(), remoteWebUiSetting.flush(), adminView.flush()]), 'dsh-login: sessions + ownership + hosts + settings flush')
 }

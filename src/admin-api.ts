@@ -22,6 +22,7 @@ import type { WorkspaceRootSetting } from './workspace-root-setting.ts'
 import { normalizeWorkspaceRoot } from './workspace-root-setting.ts'
 import type { BooleanSetting } from './boolean-setting.ts'
 import type { CompatApplyResult } from './remote-web-ui-compat.ts'
+import type { AdminViewSettings } from './admin-view.ts'
 import { deriveCapabilities } from './capabilities.ts'
 
 /** Shared dependencies for the admin routes. */
@@ -38,6 +39,8 @@ export interface AdminDeps {
   remoteWebUiSetting?: BooleanSetting
   /** Runtime applier of the compat flag to remote-web-ui (returns the outcome). */
   onRemoteWebUiApply?: (enabled: boolean) => Promise<CompatApplyResult>
+  /** Live + persisted per-admin sidebar view preferences. Optional for back-compat. */
+  adminViewSettings?: AdminViewSettings
 }
 
 /** Resolve the live session from the request cookie, if any. */
@@ -278,10 +281,27 @@ export function createAdminRoutes(deps: AdminDeps): WebRoute[] {
     return sendJson(res, 200, { ok: true, enabled: remoteSetting.get(), applied })
   } }
 
+  // Per-admin sidebar view preference: hide the workspaces belonging to other
+  // users from this admin's workspace.follow stream (see admin-view.ts and
+  // dispatch-guard.ts). Each admin's flag is their own — POST/GET act on the
+  // calling session's username, never on another account's.
+  const adminView = deps.adminViewSettings
+  const adminViewRoute: WebRoute | undefined = adminView === undefined ? undefined : { kind: 'exact', path: '/api/auth/admin/settings/hide-other-workspaces', handler: async (req, res) => {
+    const session = requireAdmin(deps, req, res)
+    if (session === undefined) return
+    if (req.method === 'GET') return sendJson(res, 200, { hidden: adminView.isHidden(session.user) })
+    if (req.method !== 'POST') return sendJson(res, 405, { error: 'method not allowed' })
+    const body = await readJsonObject(req)
+    if (body === null || typeof body.hidden !== 'boolean') return sendJson(res, 400, { error: 'bad request' })
+    adminView.setHidden(session.user, body.hidden)
+    return sendJson(res, 200, { ok: true, hidden: adminView.isHidden(session.user) })
+  } }
+
   const routes: WebRoute[] = [me, capabilitiesRoute, usersRoute, userPassword, userRemove, userDisable]
   if (hostsRoute !== undefined) routes.push(hostsRoute)
   if (settingRoute !== undefined) routes.push(settingRoute)
   if (rootSettingRoute !== undefined) routes.push(rootSettingRoute)
   if (remoteSettingRoute !== undefined) routes.push(remoteSettingRoute)
+  if (adminViewRoute !== undefined) routes.push(adminViewRoute)
   return routes
 }

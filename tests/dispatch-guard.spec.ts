@@ -24,7 +24,7 @@ interface Harness {
   uninstalls: Array<() => void>
 }
 
-function harness(sessionSource?: () => undefined): Harness {
+function harness(sessionSource?: () => undefined, adminHide?: (username: string) => boolean, followFrames?: Array<Record<string, unknown>>): Harness {
   const store = new SessionStore(3600)
   const ownership = new OwnershipIndex(tmpFile())
   const browserPeer = { id: 'browser-peer', principal: { kind: 'owner' }, interactions: 'answer', signal: new AbortController().signal }
@@ -50,13 +50,14 @@ function harness(sessionSource?: () => undefined): Harness {
     },
     openWireStream: async (endpoint: string, payload: unknown) => {
       streamCalls.push({ endpoint, payload })
+      const frames = followFrames ?? []
       return async function* stream(): AsyncGenerator<unknown> {
-        yield { type: 'baseline', value: { items: [], archivedSessionIds: [], pinnedSessionIds: [] } }
+        yield { type: 'baseline', value: { items: frames, archivedSessionIds: [], pinnedSessionIds: [] } }
       }()
     },
   }
   const warns: string[] = []
-  const deps = { store, ownership, sessionSource: sessionSource ?? (() => undefined) }
+  const deps = { store, ownership, sessionSource: sessionSource ?? (() => undefined), ...(adminHide === undefined ? {} : { adminHide }) }
   const warn = (message: string): void => { warns.push(message) }
   const uninstalls = [
     installAdmitShadow(connection as never, deps, warn),
@@ -346,5 +347,128 @@ describe('dispatch guard regression coverage (issue #11)', () => {
     expect(collectIds('s1')).toEqual(['s1'])
     expect(collectIds({ sessionId: 's1' })).toEqual(['s1'])
     expect(collectIds([{ id: 's1' }, { id: 's2' }])).toEqual(['s1', 's2'])
+  })
+})
+
+describe('workspace.follow admin view preference (hide-others mode)', () => {
+  type Frame = Record<string, unknown>
+
+  async function collect(gen: AsyncIterable<unknown>): Promise<Frame[]> {
+    const frames: Frame[] = []
+    for await (const frame of gen) frames.push(frame as Frame)
+    return frames
+  }
+
+  const workspace = (workspaceId: string, sessionIds: string[]): Frame => ({
+    workspaceId,
+    path: `E:/host/${workspaceId}`,
+    title: workspaceId,
+    sessionIds,
+    createdAt: 0,
+    updatedAt: 0,
+  })
+
+  const baseline = (items: Frame[], archivedSessionIds: string[] = [], pinnedSessionIds: string[] = []): Frame => ({
+    type: 'baseline',
+    value: { items, archivedSessionIds, pinnedSessionIds },
+  })
+
+  const admin: PeerUserLike = { username: 'root', isAdmin: true }
+  interface PeerUserLike { username: string; isAdmin: boolean }
+
+  const coreV1 = 'dsh-auth-v1=valid'
+  function adminPeer(h: Harness): unknown {
+    const { token } = h.store.create('root', true)
+    return h.admit(fakeRequest(`${coreV1}; ${buildCookieHeader(token, 3600)}`)).peer
+  }
+
+  it('hides workspaces owned by others and keeps own + unattributed with full session lists', async () => {
+    const ownership = new OwnershipIndex(tmpFile())
+    ownership.record('ws-root', 'root')
+    ownership.record('ws-bob', 'bob')
+    const deps = { store: new SessionStore(3600), ownership, sessionSource: () => undefined }
+    const source = (async function* (): AsyncGenerator<Frame> {
+      yield baseline(
+        [workspace('ws-root', ['s-root']), workspace('ws-bob', ['s-bob', 's-bob-2']), workspace('ws-free', ['s-free'])],
+        ['s-bob', 's-root'],
+        ['s-bob'],
+      )
+    })()
+    const frames = await collect(filterWorkspaceFollowFrames(source, deps, admin, 'hide-others'))
+    expect(frames).toHaveLength(1)
+    const value = frames[0]!.value as { items: Array<{ workspaceId: string; sessionIds: string[] }>; archivedSessionIds: string[]; pinnedSessionIds: string[] }
+    // Foreign workspace gone; own + unattributed stay with their FULL session lists.
+    expect(value.items.map(item => item.workspaceId)).toEqual(['ws-root', 'ws-free'])
+    expect(value.items[0]!.sessionIds).toEqual(['s-root'])
+    expect(value.items[1]!.sessionIds).toEqual(['s-free'])
+    // Archived/pinned indicators drop the hidden user's sessions.
+    expect(value.archivedSessionIds).toEqual(['s-root'])
+    expect(value.pinnedSessionIds).toEqual([])
+  })
+
+  it('keeps a foreign workspace visible when the admin owns a session inside it', async () => {
+    const ownership = new OwnershipIndex(tmpFile())
+    ownership.record('ws-bob', 'bob')
+    ownership.record('s-root', 'root')
+    const deps = { store: new SessionStore(3600), ownership, sessionSource: () => undefined }
+    const source = (async function* (): AsyncGenerator<Frame> {
+      yield baseline([workspace('ws-bob', ['s-root', 's-bob'])])
+    })()
+    const frames = await collect(filterWorkspaceFollowFrames(source, deps, admin, 'hide-others'))
+    const value = frames[0]!.value as { items: Array<{ workspaceId: string; sessionIds: string[] }> }
+    expect(value.items.map(item => item.workspaceId)).toEqual(['ws-bob'])
+    expect(value.items[0]!.sessionIds).toEqual(['s-root', 's-bob'])
+  })
+
+  it('drops foreign upserts silently and forwards removes for delivered workspaces', async () => {
+    const ownership = new OwnershipIndex(tmpFile())
+    ownership.record('ws-root', 'root')
+    ownership.record('ws-bob', 'bob')
+    const deps = { store: new SessionStore(3600), ownership, sessionSource: () => undefined }
+    const source = (async function* (): AsyncGenerator<Frame> {
+      yield baseline([workspace('ws-root', ['s-root']), workspace('ws-bob', ['s-bob'])])
+      yield { type: 'upsert', workspace: workspace('ws-bob', ['s-bob-2']) }
+      yield { type: 'remove', workspaceId: 'ws-root' }
+    })()
+    const frames = await collect(filterWorkspaceFollowFrames(source, deps, admin, 'hide-others'))
+    expect(frames.map(frame => frame.type)).toEqual(['baseline', 'remove'])
+  })
+
+  it('narrows archived and pinned increment frames to sessions outside hidden workspaces', async () => {
+    const ownership = new OwnershipIndex(tmpFile())
+    ownership.record('ws-root', 'root')
+    ownership.record('ws-bob', 'bob')
+    ownership.record('s-root', 'root')
+    const deps = { store: new SessionStore(3600), ownership, sessionSource: () => undefined }
+    const source = (async function* (): AsyncGenerator<Frame> {
+      yield baseline([workspace('ws-root', ['s-root']), workspace('ws-bob', ['s-bob'])])
+      yield { type: 'archived', archivedSessionIds: ['s-bob', 's-root'] }
+      yield { type: 'pinned', pinnedSessionIds: ['s-bob', 's-root'] }
+    })()
+    const frames = await collect(filterWorkspaceFollowFrames(source, deps, admin, 'hide-others'))
+    expect(frames.map(frame => frame.type)).toEqual(['baseline', 'archived', 'pinned'])
+    expect((frames[1]!.archivedSessionIds as string[])).toEqual(['s-root'])
+    expect((frames[2]!.pinnedSessionIds as string[])).toEqual(['s-root'])
+  })
+
+  it('passes an admin stream through untouched while the preference is off', async () => {
+    const framesIn = [workspace('ws-root', ['s-root']), workspace('ws-bob', ['s-bob'])]
+    const h = harness(undefined, () => false, framesIn)
+    const stream = await h.gateway.openWireStream('workspace/follow', { args: {} }, undefined as never, adminPeer(h), new AbortController().signal, {}, {})
+    const frames = await collect(stream as AsyncIterable<unknown>)
+    expect(frames).toHaveLength(1)
+    const value = frames[0]!.value as { items: Array<{ workspaceId: string }> }
+    expect(value.items.map(item => item.workspaceId)).toEqual(['ws-root', 'ws-bob'])
+  })
+
+  it('filters an admin stream once the preference is on', async () => {
+    const h = harness(undefined, () => true, [workspace('ws-root', ['s-root']), workspace('ws-bob', ['s-bob'])])
+    h.ownership.record('ws-root', 'root')
+    h.ownership.record('ws-bob', 'bob')
+    const stream = await h.gateway.openWireStream('workspace/follow', { args: {} }, undefined as never, adminPeer(h), new AbortController().signal, {}, {})
+    const frames = await collect(stream as AsyncIterable<unknown>)
+    expect(frames).toHaveLength(1)
+    const value = frames[0]!.value as { items: Array<{ workspaceId: string }> }
+    expect(value.items.map(item => item.workspaceId)).toEqual(['ws-root'])
   })
 })

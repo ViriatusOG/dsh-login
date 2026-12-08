@@ -112,6 +112,12 @@ export interface DispatchGuardDeps {
   ownership: OwnershipIndex
   /** Live owned-session resolver for follow filtering; may return undefined (sidecar-only). */
   sessionSource: () => SessionListSource | undefined
+  /**
+   * Per-admin sidebar view preference (admin-view.ts): when true for an
+   * admin's username, that admin's `workspace.follow` stream is narrowed to
+   * their own + unattributed workspaces. Optional; absent = show everything.
+   */
+  adminHide?: (username: string) => boolean
 }
 
 /** Frame shapes of `workspace.follow` (packages/api/workspace-controller/src/types.ts). */
@@ -355,13 +361,18 @@ function wrapFollowSource(
   warn: (message: string) => void,
 ): unknown {
   const user = peerUser(peer)
-  if (user === undefined || user.isAdmin) return source
+  if (user === undefined) return source
+  // Admins pass unfiltered by default; with their per-admin view preference on
+  // (admin-view.ts) the stream narrows to their own + unattributed workspaces.
+  // Ordinary users are always filtered (ownership mode).
+  const hideOthers = user.isAdmin && deps.adminHide?.(user.username) === true
+  if (user.isAdmin && !hideOthers) return source
   if (typeof source !== 'object' || source === null) return source
   if (typeof (source as { [Symbol.asyncIterator]?: unknown })[Symbol.asyncIterator] !== 'function') {
     warn('dsh-login: workspace.follow guard skipped — upstream stream handle is not async-iterable')
     return source
   }
-  return filterWorkspaceFollowFrames(source as AsyncIterable<unknown>, deps, user)
+  return filterWorkspaceFollowFrames(source as AsyncIterable<unknown>, deps, user, hideOthers ? 'hide-others' : 'owner')
 }
 
 /**
@@ -382,11 +393,21 @@ function wrapFollowSource(
  * The owned-session set is refreshed from the sidecar plus a live session
  * probe before every frame, so long-running streams pick up newly created
  * sessions without a reconnect.
+ *
+ * Two modes:
+ *  - `'owner'` (default, ordinary users): only owned workspaces, session
+ *    lists narrowed to owned sessions — the isolation boundary.
+ *  - `'hide-others'` (admins with the per-admin view preference on, see
+ *    admin-view.ts): workspaces attributed to another username are hidden;
+ *    the admin's own and the unattributed ones stay with their full session
+ *    lists, and archived/pinned indicators drop sessions belonging to hidden
+ *    workspaces. A view preference, not a permission change.
  */
 export async function* filterWorkspaceFollowFrames(
   source: AsyncIterable<unknown>,
   deps: DispatchGuardDeps,
   user: PeerUser,
+  mode: 'owner' | 'hide-others' = 'owner',
 ): AsyncGenerator<unknown, void, undefined> {
   const model = new Map<string, Record<string, unknown>>()
   const delivered = new Set<string>()
@@ -397,19 +418,62 @@ export async function* filterWorkspaceFollowFrames(
   const stringList = (value: unknown): string[] =>
     Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === 'string' && entry !== '') : []
 
+  const sessionIdsOf = (item: Record<string, unknown>): string[] => stringList(item.sessionIds)
+
   const ownsWorkspace = (item: Record<string, unknown>, owned: ReadonlySet<string>): boolean => {
     const workspaceId = item.workspaceId
     if (typeof workspaceId !== 'string' || workspaceId === '') return false
     if (deps.ownership.lookup(workspaceId) === user.username) return true
-    for (const sessionId of stringList(item.sessionIds)) {
+    for (const sessionId of sessionIdsOf(item)) {
       if (owned.has(sessionId)) return true
     }
     return false
   }
 
+  /**
+   * May this viewer see this workspace?
+   *  - 'owner': the ordinary-user rule — owned directly or via an owned session.
+   *  - 'hide-others': the admin view preference — the admin's own workspaces
+   *    and the unattributed ones stay; a workspace attributed to another
+   *    username is hidden unless the admin holds a session inside it (their
+   *    own conversations must not disappear with someone else's folder).
+   */
+  const visibleWorkspace = (item: Record<string, unknown>, owned: ReadonlySet<string>): boolean => {
+    if (mode === 'owner') return ownsWorkspace(item, owned)
+    const workspaceId = item.workspaceId
+    if (typeof workspaceId !== 'string' || workspaceId === '') return false
+    const owner = deps.ownership.lookup(workspaceId)
+    if (owner === undefined || owner === user.username) return true
+    for (const sessionId of sessionIdsOf(item)) {
+      if (owned.has(sessionId)) return true
+    }
+    return false
+  }
+
+  /**
+   * Sessions belonging to workspaces hidden from this viewer — used to keep
+   * archived/pinned indicators from resurrecting hidden users' sessions in
+   * 'hide-others' mode.
+   */
+  const hiddenSessionIds = (owned: ReadonlySet<string>): Set<string> => {
+    const hidden = new Set<string>()
+    if (mode !== 'hide-others') return hidden
+    for (const item of model.values()) {
+      if (visibleWorkspace(item, owned)) continue
+      for (const sessionId of sessionIdsOf(item)) hidden.add(sessionId)
+    }
+    return hidden
+  }
+
+  /** archived/pinned lists narrowed to what this viewer may see. */
+  const keepSessionList = (ids: string[], owned: ReadonlySet<string>): string[] =>
+    mode === 'owner' ? ids.filter(sessionId => owned.has(sessionId)) : ids.filter(sessionId => !hiddenSessionIds(owned).has(sessionId))
+
   const narrowItem = (item: Record<string, unknown>, owned: ReadonlySet<string>): Record<string, unknown> => ({
     ...item,
-    sessionIds: stringList(item.sessionIds).filter(sessionId => owned.has(sessionId)),
+    // 'owner' narrows to the owned sessions; 'hide-others' keeps the full
+    // session list — a visible workspace's contents are the admin's to see.
+    sessionIds: mode === 'owner' ? sessionIdsOf(item).filter(sessionId => owned.has(sessionId)) : sessionIdsOf(item),
   })
 
   const filteredBaseline = (owned: ReadonlySet<string>): WorkspaceFollowFrameLike => {
@@ -417,21 +481,21 @@ export async function* filterWorkspaceFollowFrames(
     const items: Record<string, unknown>[] = []
     for (const id of ids) {
       const item = model.get(id)
-      if (item !== undefined && ownsWorkspace(item, owned)) items.push(narrowItem(item, owned))
+      if (item !== undefined && visibleWorkspace(item, owned)) items.push(narrowItem(item, owned))
     }
     return {
       type: 'replace',
       value: {
         items,
-        archivedSessionIds: archived.filter(sessionId => owned.has(sessionId)),
-        pinnedSessionIds: pinned.filter(sessionId => owned.has(sessionId)),
+        archivedSessionIds: keepSessionList(archived, owned),
+        pinnedSessionIds: keepSessionList(pinned, owned),
       },
     }
   }
 
   const visibleId = (id: string, owned: ReadonlySet<string>): boolean => {
     const item = model.get(id)
-    return item !== undefined && ownsWorkspace(item, owned)
+    return item !== undefined && visibleWorkspace(item, owned)
   }
 
   for await (const raw of source) {
@@ -455,7 +519,7 @@ export async function* filterWorkspaceFollowFrames(
           const workspaceId = item.workspaceId
           if (typeof workspaceId !== 'string' || workspaceId === '') continue
           model.set(workspaceId, item)
-          if (ownsWorkspace(item, owned)) {
+          if (visibleWorkspace(item, owned)) {
             delivered.add(workspaceId)
             items.push(narrowItem(item, owned))
           }
@@ -465,8 +529,8 @@ export async function* filterWorkspaceFollowFrames(
           value: {
             ...baseline,
             items,
-            archivedSessionIds: archived.filter(sessionId => owned.has(sessionId)),
-            pinnedSessionIds: pinned.filter(sessionId => owned.has(sessionId)),
+            archivedSessionIds: keepSessionList(archived, owned),
+            pinnedSessionIds: keepSessionList(pinned, owned),
           },
         }
         break
@@ -478,7 +542,7 @@ export async function* filterWorkspaceFollowFrames(
         const workspaceId = item.workspaceId
         if (typeof workspaceId !== 'string' || workspaceId === '') continue
         model.set(workspaceId, item)
-        if (ownsWorkspace(item, owned)) {
+        if (visibleWorkspace(item, owned)) {
           delivered.add(workspaceId)
           yield { type: 'upsert', workspace: narrowItem(item, owned) }
         } else if (delivered.has(workspaceId)) {
@@ -516,12 +580,12 @@ export async function* filterWorkspaceFollowFrames(
       }
       case 'archived': {
         archived = stringList(frame.archivedSessionIds)
-        yield { type: 'archived', archivedSessionIds: archived.filter(sessionId => owned.has(sessionId)) }
+        yield { type: 'archived', archivedSessionIds: keepSessionList(archived, owned) }
         break
       }
       case 'pinned': {
         pinned = stringList(frame.pinnedSessionIds)
-        yield { type: 'pinned', pinnedSessionIds: pinned.filter(sessionId => owned.has(sessionId)) }
+        yield { type: 'pinned', pinnedSessionIds: keepSessionList(pinned, owned) }
         break
       }
       default:

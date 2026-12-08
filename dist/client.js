@@ -178,6 +178,11 @@ function (require) {
     'rwu.applied': '已生效于 remote-web-ui',
     'rwu.unregistered': '未检测到 remote-web-ui',
     'rwu.toggleFailed': '切换失败',
+    'view.title': '隐藏其他用户的工作空间',
+    'view.intro': '开启后，你的工作空间侧栏只显示你自己的和未归属的工作空间，其他用户的工作空间被隐藏，列表保持整洁。这是视图偏好而非权限变更：你仍可通过其他入口访问全部内容。更改在刷新页面后生效。',
+    'view.hidden': '已隐藏其他用户的工作空间',
+    'view.shown': '已显示其他用户的工作空间',
+    'view.toggleFailed': '切换失败',
   }
   var en = {
     'users.nav': 'Users',
@@ -249,6 +254,11 @@ function (require) {
     'rwu.applied': 'Applied to remote-web-ui',
     'rwu.unregistered': 'remote-web-ui not detected',
     'rwu.toggleFailed': 'Failed to toggle',
+    'view.title': "Hide other users' workspaces",
+    'view.intro': 'When on, your workspace sidebar shows only your own workspaces and the unassigned ones — workspaces belonging to other users are hidden so the list stays clean. This is a view preference, not a permission change: you keep full access to everything through the other surfaces. Changes apply after you reload the page.',
+    'view.hidden': "Other users' workspaces hidden",
+    'view.shown': "Other users' workspaces visible",
+    'view.toggleFailed': 'Failed to toggle',
   }
 
   // ---- same-origin admin API helpers ----
@@ -391,6 +401,13 @@ function (require) {
     var rwuBusy = rwuBusyState[0]
     var setRwuBusy = rwuBusyState[1]
 
+    var viewState = useState({ status: 'loading', hidden: false, error: '' })
+    var view = viewState[0]
+    var setView = viewState[1]
+    var viewBusyState = useState(false)
+    var viewBusy = viewBusyState[0]
+    var setViewBusy = viewBusyState[1]
+
     var refresh = useCallback(async function () {
       try {
         var data = await api('/api/auth/admin/users', 'GET')
@@ -487,6 +504,29 @@ function (require) {
         setNotice({ kind: 'error', text: t('rwu.toggleFailed') + ': ' + (err instanceof Error ? err.message : String(err)) })
       }
       setRwuBusy(false)
+    }
+
+    var refreshView = useCallback(async function () {
+      try {
+        var data = await api('/api/auth/admin/settings/hide-other-workspaces', 'GET')
+        setView({ status: 'ready', hidden: data !== null && data.hidden === true, error: '' })
+      } catch (err) {
+        setView({ status: 'error', hidden: false, error: err instanceof Error ? err.message : String(err) })
+      }
+    }, [])
+    useEffect(function () { void refreshView() }, [refreshView])
+
+    var toggleView = async function (hidden) {
+      setViewBusy(true)
+      try {
+        var data = await api('/api/auth/admin/settings/hide-other-workspaces', 'POST', { hidden: hidden })
+        setView({ status: 'ready', hidden: data !== null && data.hidden === true, error: '' })
+        setNotice({ kind: 'success', text: hidden ? t('view.hidden') : t('view.shown') })
+      } catch (err) {
+        setView({ status: 'error', hidden: hidden, error: err instanceof Error ? err.message : String(err) })
+        setNotice({ kind: 'error', text: t('view.toggleFailed') + ': ' + (err instanceof Error ? err.message : String(err)) })
+      }
+      setViewBusy(false)
     }
 
     var run = async function (action, successKey) {
@@ -693,6 +733,22 @@ function (require) {
           }),
           h('span', { className: 'dshlu-switch-track' }),
           h('span', { className: 'dshlu-switch-knob' }))))
+
+    var viewHidden = view.status === 'ready' ? view.hidden : false
+    var viewCard = h('div', { className: 'dshlu-card' },
+      h('div', { className: 'dshlu-switchrow' },
+        h('div', { className: 'dshlu-switchtext' },
+          h('div', { className: 'dshlu-switchlabel' }, t('view.title')),
+          h('p', { className: 'dshlu-switchdesc' }, view.status === 'error' ? t('view.toggleFailed') + ': ' + view.error : t('view.intro'))),
+        h('label', { className: 'dshlu-switch', title: viewHidden ? t('view.hidden') : t('view.shown') },
+          h('input', {
+            type: 'checkbox',
+            checked: viewHidden,
+            disabled: viewBusy || view.status === 'loading',
+            onChange: function (e) { void toggleView(e.target.checked) },
+          }),
+          h('span', { className: 'dshlu-switch-track' }),
+          h('span', { className: 'dshlu-switch-knob' }))))
     return h('div', { className: 'dshlu-section' },
       h('h2', { className: 'dshlu-title' }, t('users.title')),
       h('p', { className: 'dshlu-intro' }, t('users.intro')),
@@ -701,6 +757,7 @@ function (require) {
       createCard,
       wsCard,
       rwuCard,
+      viewCard,
       hostsCard,
       AccountBar(t, me),
       resetDialog,

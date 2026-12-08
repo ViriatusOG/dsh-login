@@ -160,6 +160,32 @@ describe('settings-panel client factory', () => {
     expect(element).toBeTypeOf('object')
   })
 
+  it('shows the hide-other-workspaces switch in the admin panel', async () => {
+    const { ctx, sections } = makeCtx()
+    vi.stubGlobal('fetch', fetchMock)
+    fetchMock.mockResolvedValue({ ok: true, json: async () => ({ username: 'root', isAdmin: true }), text: async () => '{}' })
+    factory(makeRequire()).apply(ctx)
+    await flush()
+    expect(sections).toHaveLength(1)
+    const element = (sections[0]!.component as unknown as { render: (props: unknown) => unknown }).render(undefined)
+    const texts: string[] = []
+    const walk = (node: unknown): void => {
+      if (typeof node === 'string') { texts.push(node); return }
+      if (Array.isArray(node)) { for (const child of node) walk(child); return }
+      if (node !== null && typeof node === 'object') {
+        const record = node as { type?: unknown; props?: unknown; children?: unknown }
+        // Function components (UsersPanel/AccountPanel) render to the inner
+        // tree; invoke them with their props like React would.
+        if (typeof record.type === 'function') walk((record.type as (props: unknown) => unknown)(record.props))
+        walk(record.children)
+      }
+    }
+    walk(element)
+    // The stubbed locale binds keys verbatim, so the card's label text is the
+    // key itself.
+    expect(texts).toContain('view.title')
+  })
+
   it('registers the ordinary-user 账户 section for non-admins', async () => {
     const { ctx, sections } = makeCtx()
     vi.stubGlobal('fetch', fetchMock)
