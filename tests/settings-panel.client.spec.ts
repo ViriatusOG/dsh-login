@@ -157,6 +157,10 @@ describe('settings-panel client factory', () => {
     // invariants remain pinned even as the wire provision changes.
     expect(source).toContain('.dshlu-table { display: grid')
     expect(source).toContain('grid-template-columns: subgrid')
+    // The rc.5 layout clips the main slot column (overflow:hidden, no scroll
+    // wrapper), so the page must be its own scroll container or the bottom
+    // blocks are unreachable.
+    expect(source).toContain('height: 100%; overflow-y: auto; overscroll-behavior: contain;')
   })
 
   it('registers the admin 用户管理 section for admins', async () => {

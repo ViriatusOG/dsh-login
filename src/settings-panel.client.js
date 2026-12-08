@@ -111,7 +111,11 @@ function (require) {
    centred column with viewport-scaled page insets, section blocks, stat tiles
    and a card grid — otherwise a 720px list pinned to the left edge of a wide
    main area is exactly the "ugly" state this replaces. */
-.dshlu-page { display: flex; flex-direction: column; align-items: center; box-sizing: border-box; width: 100%; min-height: 100%; padding: 0 clamp(16px, 3vw, 36px); color: var(--dsw-alias-label-primary); }
+/* The rc.5 layout hosts the main slot inside a clipping flex column
+   (.centerCol, overflow:hidden) with no scroll wrapper of its own, so the
+   page is its own scroll container: fill the column and scroll inside it.
+   On a content-sized host the percentages resolve to auto and this is inert. */
+.dshlu-page { display: flex; flex-direction: column; align-items: center; box-sizing: border-box; width: 100%; flex: 1 1 auto; min-height: 0; height: 100%; overflow-y: auto; overscroll-behavior: contain; padding: 0 clamp(16px, 3vw, 36px); color: var(--dsw-alias-label-primary); }
 .dshlu-pagecol { display: flex; flex-direction: column; gap: 20px; box-sizing: border-box; width: 100%; max-width: 1040px; padding: 30px 0 44px; }
 .dshlu-hero { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .dshlu-heroTitle { margin: 0; font-size: 22px; line-height: 30px; font-weight: 600; letter-spacing: -0.01em; }
