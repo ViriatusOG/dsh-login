@@ -3,8 +3,37 @@
 ## src/index.ts
 - Plugin entry. `apply()`: wires SessionStore, UserStore, OwnershipIndex,
   credentialRef, all routes + fallback + the connection child plugin via
-  `ctx.effect` for clean teardown. Optional `provideWebRuntime`. Teardown
-  flushes pending ownership writes.
+  `ctx.effect` for clean teardown. Optional `provideWebRuntime`. When
+  `config.apiBridgeAuth` is on, ALSO installs the dispatch-seam guard
+  (`ctx.inject(['connection','typertGateway'], fork => fork.effect(...))`):
+  `installAdmitShadow(fork.connection)` + `installDispatchShadows` on
+  `typertGateway`. Teardown flushes pending ownership writes.
+
+## src/dispatch-guard.ts (issue #11)
+- Streaming-method isolation at the dispatch seam (the bridge wall only sees
+  HTTP POST; streams ride `/api/remote.mux` whose upgrade has no per-request
+  hook, and every dsh-login browser shares upstream's owner-principal
+  `browserPeer`). Three own-property shadows, all feature-detected +
+  uninstallable:
+  - `installAdmitShadow(connection, deps, warn)`: shadows `admit(request)` —
+    browser-path (`browserPeer`) admissions REQUIRE a live dsh-login session
+    (401 otherwise; closes the "WS upgrade skips the wall" gap) and return a
+    TAGGED wrapper peer (`Object.create(peer)` + non-enumerable symbol,
+    cached per `peer.id|token` so `$events` result identity checks hold);
+    v2/CLI peers untouched unless a dsh-login session rides along.
+  - `installDispatchShadows(gateway, deps, warn)`: shadows
+    `dispatchRpc(endpoint,payload,signal,peer)` + `openWireStream(...)` —
+    untagged peers pass (CLI/SDK/owner), admins pass, `$events`(+`/result`)
+    pass, non-`ns/method` shapes pass; tagged non-admins get
+    `classifyWireMethod` gating (deny = the wall's forbidden envelope /
+    forbidden stream error; unknown = fail closed + warn once) and every
+    `GUARDED_ID_FIELDS` id in `payload.args` must be owned (ownership index);
+    `workspace/follow` streams are wrapped in
+    `filterWorkspaceFollowFrames` (upstream-mirroring delivered-set filter:
+    baseline/replace narrowing, upsert/remove/order bookkeeping + replace
+    resyncs, archived/pinned narrowing, unknown frames dropped; owned set
+    re-probed per frame).
+  - `peerUser(peer)` / `userFromRequest(request, store)` exported for reuse.
 
 ## src/config.ts
 - `Config` interface + schemastery schema. Fields: `password` (credential ref
@@ -39,10 +68,30 @@
   `terminal.follow`/`terminal.write`/`terminal.resize` are gone) and
   `remoteAccess.follow` (native remote-access snapshot stream; gateway always
   allows it, it answers with only the caller's own grants; kept on the list so
-  the client mount stays silent — both the bridge wall and the remote guard
+  the client mount stays silent — both the bridge wall and the dispatch-seam guard
+(dispatch-guard.ts, issue #11) sit on the same `connection/request` / admit+dispatch
+path and only act on wire-method traffic, never on the plugin's own routes.
+**dispatch-guard.ts (issue #11, 2026-11-08):** streaming methods (`workspace.follow`,
+`session.follow`, …) ride the `/api/remote.mux` WebSocket which the bridge wall never
+sees. The guard shadows `connection.admit(request)` (browser-path admissions require a
+live dsh-login session — closes the WS-upgrade wall gap — and tag the peer with the
+dsh-login user via `Object.create(peer)` + non-enumerable symbol wrapper, cached per
+`peer.id|token`) and `gateway.dispatchRpc`/`openWireStream` (tagged non-admin peers are
+checked against `classifyWireMethod` + `GUARDED_ID_FIELDS` ids against the ownership
+index; `workspace.follow` streams are filtered frame-by-frame mirroring upstream's
+per-principal follow filter). Untagged peers (launch-token CLI/SDK, host-internal)
+pass untouched. Gated on `config.apiBridgeAuth`; installed via
+`ctx.inject(['connection','typertGateway'], fork => fork.effect(...))`. Residuals
+(disclosed in issue #11): `$events` broadcast frames unfiltered; `terminal.attach`
+and `job.follow` are id-free; `/api/file` has no per-user check. NOTE:
+`glue.ts`/`docs/compose-guard.md` option B (`wrapRemoteGateway`) only swaps the
+gateway's public `invoke`/`stream` — browser traffic flows through internal
+`dispatchRpc`/`openWireStream`, so deployment-side composition never covered real
+browser calls; the dispatch seam is the effective hook.
   consult this list). `ownedSessionIds` (direct index hits + lineage closure
   over a session.list snapshot). `frameVisible` (mux/host frame predicate).
-  `createUserProxy`: per-user ApiProxy decorator — filters session/subagent/
+  `createUserProxy`: per-user ApiProxy decorator (STALE — option A removed the
+  user proxy layer; kept here until this section is rewritten) — filters session/subagent/
   workspace listings by ownership, guards session-addressed methods (every
   sessionId-bearing payload field must be owned), records ownership on
   create/fork, wraps admin-only domains (`credentials`/`settings`/
@@ -63,10 +112,13 @@
   client verbatim (protocol unchanged; cookie rides along).
 
 ## src/admin-api.ts
-- `createAdminRoutes`: GET `/api/auth/me`; GET/POST `/api/auth/admin/users`
-  (list / create); POST `/api/auth/admin/users/password`;
-  POST `/api/auth/admin/users/disable`;
-  POST `/api/auth/admin/users/remove` (refuses the last admin).
+- `createAdminRoutes`: GET `/api/auth/me` (admins also get `usersSidebarVisible`);
+  GET/POST `/api/auth/admin/users` (list / create); POST
+  `/api/auth/admin/users/password`; POST `/api/auth/admin/users/disable`;
+  POST `/api/auth/admin/users/remove` (refuses the last admin); optional
+  hosts route; optional setting routes —
+  `/api/auth/admin/settings/default-workspace`, `.../remote-web-ui-compat`,
+  `.../sidebar` (侧边栏显示 — MAIN-page sidebar entry toggle, from `AdminDeps.sidebarSetting`).
   8KB body cap; webserver registers (kind,path) pairs, so GET/POST dispatch
   inside handlers. No `/admin` HTML page — the settings panel owns the UI.
 
@@ -81,7 +133,10 @@
 
 ## src/gateway.ts
 - `createGatewayHandler`: fallback handler. Non-GET/HEAD → 405; no/invalid
-  session → 302 `/login`; else `serveStatic` + `applyIndexTaps` on index HTML.
+  session → 302 `/login`; else `serveStatic` + `webServer.renderIndex(html,
+  { principal: { kind: 'owner' } })` (PR #12: DSH 0.2.2 index-inject listeners
+  read `peer.principal`; owner snapshot is just `{type:'baseline',owner:true}`
+  — roles stay plugin-gated). Falls back to `applyIndexTaps` on old DSH.
 
 ## src/login-api.ts
 - POST `/api/auth/login`: JSON `{username,password}` vs UserStore → session
@@ -101,10 +156,24 @@
   runs synchronously to provide `connection`. NEVER add a hard inject here:
   this fiber is the only `connection` provider (shipped row disabled) and
   `locale` waits on `connection`, so a hard slots/locale wait deadlocks the
-  whole boot (the 59-pending-entries failure). Dictionaries + the
-  `settings.section` slot entry (用户管理 id `users` admin / 账户 id
-  `account` ordinary, picked from `/api/auth/me`, 15s-bounded) register via
-  a `ctx.inject(['slots','locale'])` dependency fiber. Table + create card +
+  whole boot (the 59-pending-entries failure). Dictionaries + slot entries
+  register via a `ctx.inject(['slots','locale'])` dependency fiber. The
+  settings.section entry is the fixed single entry (admin → 用户管理 id
+  `users` order 25, ordinary → 账户 id `account` order 25). For admins the
+  侧边栏显示 flag drives a MAIN-page sidebar state machine: `sidebar.panellist`
+  entry (`dsh-login-users`, order 20, `users.nav` label, UsersPanelIcon SVG)
+  + `main` seat (`key: dsh-login-users`) rendering the full UsersPanel;
+  the switch card in the settings users panel (un)registers both live.
+  Identity from `/api/auth/me`, 15s-bounded.
+  The panel is layout-aware: `panelProps(layout)` passes
+  `layout: 'main' | 'settings'`. In `main` it renders a full page —
+  `.dshlu-page` > `.dshlu-pagecol` (max-width 1040px, centred, 20px gaps),
+  hero + 3 stat tiles (`.dshlu-stat`, accounts/online/disabled) + four titled
+  blocks (`.dshlu-block` + `.dshlu-blockHead`, 账户列表 / 新建用户 / 访问白名单 /
+  登录与访问) with the three switches as hairline `.dshlu-settingrow` rows and
+  the user table as hairlines with an initial-avatar column. In `settings`
+  it keeps the original 720px `.dshlu-section` stack of 5 `.dshlu-card`s.
+  Table + create card + ws/rwu/sidebar switch cards + hosts card +
   reset/disable/remove dialogs + logout entry; React and Button/Input/Modal/
   RiskConfirmation come from the platform module-table seeds; styles are
   `--dsw-alias-*` theme tokens (auto light/dark), style tag pre-tagged

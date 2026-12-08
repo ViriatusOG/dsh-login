@@ -28,7 +28,11 @@
   the shipped `connection` row must stay disabled while dsh-login's takeover
   is active.
 - vitest resolves `@deepseek-ai/*` at RUNTIME from `node_modules` (real npm
-  tarballs, devDeps pinned to `^0.2.2-rc.1` since 2026-11-05, before that
+  tarballs, devDeps pinned to `^0.2.2-rc.5` since 2026-11-19, before that
+  `^0.2.2-rc.4` since 2026-11-18, before that
+  `^0.2.2-rc.3` since 2026-11-14, before that
+  `^0.2.2-rc.2` since 2026-11-13, before that
+  `^0.2.2-rc.1` since 2026-11-05, before that
   `^0.2.2-alpha.3` since 2026-11-04, before that
   `^0.2.2-alpha.2` since 2026-10-28, before that
   `^0.2.1-rc.3` since 2026-10-24, before that
@@ -192,8 +196,10 @@
   (`//registry.npmjs.org/:_authToken=<token>` → `npm publish --access
   public --registry=https://registry.npmjs.org --userconfig .npmrc.publish`)
   and DELETE the temp file immediately after. Post-publish registry reads
-  may lag ~2 min (`dist-tags.latest` still shows the old version right
-  after a successful publish — wait ~60 s before re-checking). Never
+  may lag (`dist-tags.latest` still shows the old version right after a
+  successful publish — observed ~2 min on 2026-11-17 and ~4 min on
+  2026-11-18, so poll the no-cache packument several times, never conclude
+  a failure or re-publish from the first negative read). Never
   commit, paste, or log the token.
 - The `E:\code\deepseek-harness` checkout working tree can be STALE relative
   to releases (2026-10-15: `dev` still at the alpha.2 merge `d743267388`
@@ -207,3 +213,72 @@
   unexpected eof while reading" (2026-09-19); retrying with
   `git -c http.version=HTTP/1.1 fetch --tags origin` succeeded. Treat a bare
   tag list BEFORE a successful fetch as stale data, not release evidence.
+- **Dev-tree live boot (2026-11-14):** a fresh `DSH_HOME` profile boots on the
+  DEFAULT port 3080 — EADDRINUSE while the running GUI holds it; pass
+  `--port 0` (OS-picked). The default-profile temp boot prints the URL **with
+  a boot token**, but once dsh-login is mounted the URL has NO token (the
+  login wall owns the entry — that difference is itself the "wall is mounted"
+  signal). To mount dsh-login in a temp profile: `npm pack`, `npm install
+  <tgz>` inside `<DSH_HOME>\profiles\web`, append `"@islibaodong/dsh-login"`
+  to `dsh.profile.bundles` in the profile `package.json` (rewrite BOM-free,
+  UTF-8 no-BOM), then reboot — a running server does not hot-load bundles.
+- **PowerShell 5.1 + curl.exe JSON (2026-11-14):** single-quoted JSON bodies
+  lose their inner double quotes through PowerShell's native argument
+  parsing — the server answers 400 `{"error":"bad request"}` (a JSON parse
+  failure, not a payload problem). Pass payloads with `--data "@file"`
+  (ASCII, `-NoNewline`). Same class as the npm ENEEDAUTH lesson: each fresh
+  shell re-parses arguments; never assume quoting survives.
+- **npm dist-tag propagation (2026-11-14, confirmed twice):** right after a
+  successful `npm publish` the packument CDN can serve a stale copy for
+  several minutes — `npm view ... dist-tags` showed 0.3.13 while 0.3.14 was
+  already accepted (`+ @islibaodong/dsh-login@0.3.14` printed). Verify with a
+  no-cache HTTP GET of the packument
+  (`Invoke-WebRequest https://registry.npmjs.org/@islibaodong%2Fdsh-login`),
+  not by polling `npm view` through the same CDN.
+- `scripts/dump-wire-surface.mjs` **writes** `tests/fixtures/wire-surface.json`
+  when run from the CLI (it exists to regenerate the vendored snapshot), so it
+  is the wrong tool for the pre-release drift radar — running it with a dev
+  checkout that is 811 commits past the tag silently replaces the pinned 204
+  snapshot with the WIP 210 and dirties the tree (2026-11-11: had to
+  `git checkout -- tests/fixtures/wire-surface.json`). Probe through its
+  exported `enumerateWireSurface(checkout)` instead and diff against the
+  fixture in memory:
+  `node -e "import('./scripts/dump-wire-surface.mjs').then(m=>{const live=m.enumerateWireSurface('E:/code/deepseek-harness');const snap=JSON.parse(require('fs').readFileSync('tests/fixtures/wire-surface.json','utf8')).methods;…})"`.
+  Note `tests/wire-surface.spec.ts` deliberately tolerates a size mismatch
+  (returns early), so a dev checkout never reds the suite.
+- **DSH session sandbox vs npm registry reads (2026-11-15):** under the dsh
+  harness session sandbox (workspace-write on this repo), `npm view` fails with
+  EPERM — npm writes its request cache to the global `E:\dev-cache\npm-cache`
+  (outside the workspace), so even a read-only registry query dies
+  ("Invalid response body ... EPERM ... `_cacache\tmp`"), and its log write
+  fails the same way. `curl.exe` against the registry failed the same day for a
+  different reason (connection closed mid-body). Working pattern: plain
+  `node -e "fetch('https://registry.npmmirror.com/<pkg>',{headers:{Accept:'application/vnd.npm.install-v1+json'}})"`
+  — node's fetch reaches the mirror, `dist-tags` parse from the abbreviated
+  packument, zero local writes. (Redirecting npm's `--cache` into the workspace
+  would also work.)
+- **git fetch vs the same sandbox (2026-11-15):** `git -C
+  E:\code\deepseek-harness fetch` fails with "error: cannot open
+  '.git/FETCH_HEAD': Permission denied" — the harness checkout is outside the
+  session workspace, so the FETCH_HEAD write is denied. Remote authority
+  without any local write: `git ls-remote origin` (live tags + branch tips; the
+  same standing convention as the 11-11 watch). Greps at a remote tip still
+  work once its objects were fetched in a previous unsandboxed session — e.g.
+  master tip `39163dd30f` was fetched on 11-14, so `git grep <pat> 39163dd30f`
+  resolves locally; a NEW tip needs a sandbox escalation of the fetch (or a
+  session with write access to that checkout) before tip-level greps can run.
+  Same boundary blocks `git push` to this repo (msys2 ssh fatal:
+  `NtCreateDirectoryObject(\BaseNamedObjects\msys-2.0S5-…) 0xC0000022` — access
+  denied before ssh even starts). Sanctioned path: commit first, then a one-shot
+  `sandbox_permissions` escalation of the exact push command; on an unattended
+  scheduled run the approval may sit unanswered for hours (11-15 watch: approval
+  landed 11-16 08:55 +0800, ~21 h later, push then succeeded).
+- **vitest/tsx cannot run under the session sandbox (2026-11-15):** both
+  `npm test` (vitest worker processes) and `node --import tsx/esm
+  tests/runner.mjs` (tsx transform workers) die with EPERM on `spawn` — the
+  sandbox forbids child spawns with piped stdio, and both toolchains pipe
+  worker output. Direct spawns are fine (node -e, git, curl all work). Docs-only
+  watch days: skip the suite re-run and lean on the last green baseline from an
+  unsandboxed session (11-14: 22 files / 298 tests green on `8546bea`); a
+  release day needs a session whose sandbox permits piped spawns (or
+  escalation) before publishing anything.
