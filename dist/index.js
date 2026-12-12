@@ -1895,7 +1895,7 @@ async function probeOwnedSessionIds(username, ownership, gateway) {
   }
   return ownedSessionClosure(username, items, ownership);
 }
-function filterSessionItemsValue(value, owned) {
+function filterSessionItemsValue(value, owned, ownership, keepUnattributed = false) {
   if (typeof value !== "object" || value === null) return void 0;
   const payload = envelopeValue(value);
   if (payload === void 0) return void 0;
@@ -1906,7 +1906,9 @@ function filterSessionItemsValue(value, owned) {
     if (typeof item !== "object" || item === null) return void 0;
     const sessionId = item.sessionId;
     if (typeof sessionId !== "string" || sessionId === "") return void 0;
-    if (owned.has(sessionId)) items.push(item);
+    if (owned.has(sessionId) || keepUnattributed && ownership !== void 0 && ownership.lookup(sessionId) === void 0) {
+      items.push(item);
+    }
   }
   const filtered = { ...payload, items };
   if (value.result !== void 0) {
@@ -1914,23 +1916,22 @@ function filterSessionItemsValue(value, owned) {
   }
   return filtered;
 }
-function filterWorkspaceListValue(value, owned) {
+function filterWorkspaceListValue(value, owned, ownership, keepUnattributed = false) {
   if (typeof value !== "object" || value === null) return void 0;
   const payload = envelopeValue(value);
   if (payload === void 0) return void 0;
   const record = payload;
   if (!Array.isArray(record.items) || !Array.isArray(record.archivedSessionIds)) return void 0;
   const items = [];
+  const keeps = (sessionId) => typeof sessionId === "string" && (owned.has(sessionId) || keepUnattributed && ownership !== void 0 && ownership.lookup(sessionId) === void 0);
   for (const workspace of record.items) {
     if (typeof workspace !== "object" || workspace === null) return void 0;
     const sessionIds = workspace.sessionIds;
     if (!Array.isArray(sessionIds)) return void 0;
-    const kept = sessionIds.filter((id) => typeof id === "string" && owned.has(id));
+    const kept = sessionIds.filter(keeps);
     if (kept.length > 0) items.push({ ...workspace, sessionIds: kept });
   }
-  const archivedSessionIds = record.archivedSessionIds.filter(
-    (id) => typeof id === "string" && owned.has(id)
-  );
+  const archivedSessionIds = record.archivedSessionIds.filter((id) => keeps(id));
   const filtered = { ...payload, items, archivedSessionIds };
   if (value.result !== void 0) {
     return { ...value, result: { ok: true, value: filtered } };
@@ -2473,13 +2474,18 @@ function createApiBridgeAuth(deps) {
     if (request.method !== "POST") return next();
     if (user.isAdmin) {
       const adminEndpoint = endpointFromUrl(request.url);
-      if (adminEndpoint !== void 0 && RECORD_METHODS.has(adminEndpoint)) {
-        attachResponseTee(response, {
-          endpoint: adminEndpoint,
-          username: user.username,
-          ownership: deps.ownership,
-          owned: void 0
-        });
+      if (adminEndpoint !== void 0) {
+        const hide = deps.adminHide?.(user.username) === true;
+        const filtering = hide && FILTER_METHODS.has(adminEndpoint);
+        if (RECORD_METHODS.has(adminEndpoint) || filtering) {
+          attachResponseTee(response, {
+            endpoint: adminEndpoint,
+            username: user.username,
+            ownership: deps.ownership,
+            owned: filtering ? ownedSessionClosure(user.username, [], deps.ownership) : void 0,
+            keepUnattributed: filtering
+          });
+        }
       }
       return next();
     }
@@ -2679,7 +2685,7 @@ function attachResponseTee(response, context) {
         const parsed = JSON.parse(original.toString("utf8"));
         if (FILTER_METHODS.has(context.endpoint)) {
           if (context.owned !== void 0) {
-            const filtered = context.endpoint === "workspace.list" ? filterWorkspaceListValue(parsed, context.owned) : filterSessionItemsValue(parsed, context.owned);
+            const filtered = context.endpoint === "workspace.list" ? filterWorkspaceListValue(parsed, context.owned, context.ownership, context.keepUnattributed === true) : filterSessionItemsValue(parsed, context.owned, context.ownership, context.keepUnattributed === true);
             if (filtered !== void 0) body = Buffer.from(JSON.stringify(filtered), "utf8");
           }
         } else {
@@ -3237,7 +3243,7 @@ function createAdminRoutes(deps) {
 var package_default = {
   name: "@islibaodong/dsh-login",
   description: "Multi-user authentication gateway plugin for the DSH Web GUI, with per-role whole-UI gating",
-  version: "0.6.0-en.5",
+  version: "0.6.0-en.6",
   type: "module",
   main: "dist/index.js",
   exports: {
@@ -4404,6 +4410,7 @@ function apply(ctx, config) {
       () => ctx.on("connection/request", createApiBridgeAuth({
         store,
         ownership,
+        adminHide: (username) => adminView.isHidden(username),
         quietDenials: config.quietDenials,
         ownedProvider,
         provisioner,

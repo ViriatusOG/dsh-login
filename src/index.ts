@@ -326,6 +326,7 @@ export function apply(ctx: Context, config: Config): void {
       () => ctx.on('connection/request', createApiBridgeAuth({
         store,
         ownership,
+        adminHide: (username) => adminView.isHidden(username),
         quietDenials: config.quietDenials,
         ownedProvider,
         provisioner,

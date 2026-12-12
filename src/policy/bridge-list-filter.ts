@@ -144,7 +144,12 @@ export async function probeOwnedSessionIds(
  * owned sessions. Returns the rewritten value, or undefined when the shape is
  * unrecognized (the caller then passes the original body through untouched).
  */
-export function filterSessionItemsValue(value: unknown, owned: ReadonlySet<string>): unknown | undefined {
+export function filterSessionItemsValue(
+  value: unknown,
+  owned: ReadonlySet<string>,
+  ownership?: OwnershipIndex,
+  keepUnattributed = false,
+): unknown | undefined {
   if (typeof value !== 'object' || value === null) return undefined
   const payload = envelopeValue(value)
   if (payload === undefined) return undefined
@@ -155,7 +160,9 @@ export function filterSessionItemsValue(value: unknown, owned: ReadonlySet<strin
     if (typeof item !== 'object' || item === null) return undefined
     const sessionId = (item as { sessionId?: unknown }).sessionId
     if (typeof sessionId !== 'string' || sessionId === '') return undefined
-    if (owned.has(sessionId)) items.push(item)
+    if (owned.has(sessionId) || (keepUnattributed && ownership !== undefined && ownership.lookup(sessionId) === undefined)) {
+      items.push(item)
+    }
   }
   const filtered = { ...payload, items }
   if ((value as { result?: unknown }).result !== undefined) {
@@ -170,23 +177,29 @@ export function filterSessionItemsValue(value: unknown, owned: ReadonlySet<strin
  * of the caller's sessions drops out entirely, and `archivedSessionIds` is
  * narrowed the same way. Returns undefined on an unrecognized shape.
  */
-export function filterWorkspaceListValue(value: unknown, owned: ReadonlySet<string>): unknown | undefined {
+export function filterWorkspaceListValue(
+  value: unknown,
+  owned: ReadonlySet<string>,
+  ownership?: OwnershipIndex,
+  keepUnattributed = false,
+): unknown | undefined {
   if (typeof value !== 'object' || value === null) return undefined
   const payload = envelopeValue(value)
   if (payload === undefined) return undefined
   const record = payload as { items?: unknown; archivedSessionIds?: unknown }
   if (!Array.isArray(record.items) || !Array.isArray(record.archivedSessionIds)) return undefined
   const items: unknown[] = []
+  const keeps = (sessionId: unknown): boolean =>
+    typeof sessionId === 'string' &&
+    (owned.has(sessionId) || (keepUnattributed && ownership !== undefined && ownership.lookup(sessionId) === undefined))
   for (const workspace of record.items) {
     if (typeof workspace !== 'object' || workspace === null) return undefined
     const sessionIds = (workspace as { sessionIds?: unknown }).sessionIds
     if (!Array.isArray(sessionIds)) return undefined
-    const kept = sessionIds.filter((id): id is string => typeof id === 'string' && owned.has(id))
+    const kept = sessionIds.filter(keeps)
     if (kept.length > 0) items.push({ ...(workspace as Record<string, unknown>), sessionIds: kept })
   }
-  const archivedSessionIds = record.archivedSessionIds.filter(
-    (id): id is string => typeof id === 'string' && owned.has(id),
-  )
+  const archivedSessionIds = record.archivedSessionIds.filter((id): id is string => keeps(id))
   const filtered = { ...payload, items, archivedSessionIds }
   if ((value as { result?: unknown }).result !== undefined) {
     return { ...value, result: { ok: true, value: filtered } }

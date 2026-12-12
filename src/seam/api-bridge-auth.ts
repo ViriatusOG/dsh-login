@@ -78,6 +78,7 @@ import {
   RECORD_METHODS,
   filterSessionItemsValue,
   filterWorkspaceListValue,
+  ownedSessionClosure,
   recordOwnershipFromResponse,
 } from '../policy/bridge-list-filter.ts'
 
@@ -101,6 +102,13 @@ export interface ApiBridgeAuthDeps {
   store: SessionStore
   /** The ownership sidecar the wall records created resources into. */
   ownership: OwnershipIndex
+  /**
+   * The per-admin hide-other-users-workspaces view preference. When true for
+   * the calling admin, their session.list/search responses are narrowed to
+   * their own and unattributed sessions so hidden users' sessions cannot
+   * reappear in the sidebar's "Ungrouped" bucket.
+   */
+  adminHide?: (username: string) => boolean
   /**
    * Deny shape for methods an ordinary user may not call: true (default)
    * answers a wire-correct forbidden envelope, false a plain 403.
@@ -229,15 +237,26 @@ export function createApiBridgeAuth(deps: ApiBridgeAuthDeps): ApiBridgeAuthListe
     // recorded (record-only observation, no filtering) so the ownership
     // sidecar knows admin-created sessions/workspaces — that is what lets
     // the deployment-side remote guard resolve an admin session.
+    // Exception: the per-admin hide-other-users-workspaces view preference
+    // also narrows this admin's session.list/search responses, because the
+    // sidebar's "Ungrouped" bucket is fed from those responses and would
+    // otherwise keep showing other users' sessions after their workspaces
+    // were hidden. Their own and unattributed sessions stay; everything the
+    // sidecar attributes to someone else drops out.
     if (user.isAdmin) {
       const adminEndpoint = endpointFromUrl(request.url)
-      if (adminEndpoint !== undefined && RECORD_METHODS.has(adminEndpoint)) {
-        attachResponseTee(response, {
-          endpoint: adminEndpoint,
-          username: user.username,
-          ownership: deps.ownership,
-          owned: undefined,
-        })
+      if (adminEndpoint !== undefined) {
+        const hide = deps.adminHide?.(user.username) === true
+        const filtering = hide && FILTER_METHODS.has(adminEndpoint)
+        if (RECORD_METHODS.has(adminEndpoint) || filtering) {
+          attachResponseTee(response, {
+            endpoint: adminEndpoint,
+            username: user.username,
+            ownership: deps.ownership,
+            owned: filtering ? ownedSessionClosure(user.username, [], deps.ownership) : undefined,
+            keepUnattributed: filtering,
+          })
+        }
       }
       return next()
     }
@@ -401,6 +420,7 @@ interface TeeContext {
   username: string
   ownership: OwnershipIndex
   owned: ReadonlySet<string> | undefined
+  keepUnattributed?: boolean
 }
 
 /**
@@ -495,8 +515,8 @@ function attachResponseTee(response: ServerResponse, context: TeeContext): void 
         if (FILTER_METHODS.has(context.endpoint)) {
           if (context.owned !== undefined) {
             const filtered = context.endpoint === 'workspace.list'
-              ? filterWorkspaceListValue(parsed, context.owned)
-              : filterSessionItemsValue(parsed, context.owned)
+              ? filterWorkspaceListValue(parsed, context.owned, context.ownership, context.keepUnattributed === true)
+              : filterSessionItemsValue(parsed, context.owned, context.ownership, context.keepUnattributed === true)
             if (filtered !== undefined) body = Buffer.from(JSON.stringify(filtered), 'utf8')
           }
         } else {

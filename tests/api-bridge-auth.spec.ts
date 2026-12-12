@@ -428,6 +428,32 @@ describe('createApiBridgeAuth (unit)', () => {
     expect(JSON.parse(res.chunks.join(''))).toEqual({ items: [{ sessionId: 's-owned' }] })
   })
 
+  it('narrows an admin session.list to own + unattributed when hide-other-users is on', async () => {
+    const store = new SessionStore(3600)
+    const ownership = new OwnershipIndex(join(mkdtempSync(join(tmpdir(), 'dsh-tee-')), 'ownership.json'))
+    ownership.record('s-own', 'root')
+    ownership.record('s-other', 'mar')
+    const { token } = store.create('root', true)
+    const wall = createApiBridgeAuth(unitDeps(store, {
+      ownership,
+      adminHide: () => true,
+    }))
+    const res = fakeTeeResponse()
+
+    await wall(
+      fakeRequest(`dsh_session=${token}`, { method: 'POST', url: '/api/session.list', body: '{}' }) as never,
+      res as never,
+      async () => {
+        res.setHeader('content-type', 'application/json')
+        res.writeHead(200)
+        res.end(JSON.stringify({ items: [{ sessionId: 's-own' }, { sessionId: 's-other' }, { sessionId: 's-free' }] }))
+        return 'bridged'
+      },
+    )
+
+    expect(JSON.parse(res.chunks.join(''))).toEqual({ items: [{ sessionId: 's-own' }, { sessionId: 's-free' }] })
+  })
+
   it('flushes a non-JSON or failing-shape response unchanged (observation never corrupts)', async () => {
     const store = new SessionStore(3600)
     const ownership = new OwnershipIndex(join(mkdtempSync(join(tmpdir(), 'dsh-tee-')), 'ownership.json'))
