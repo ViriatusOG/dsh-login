@@ -468,7 +468,11 @@ export async function* filterWorkspaceFollowFrames(
     const owner = deps.ownership.lookup(workspaceId)
     if (owner === undefined || owner === user.username) return true
     for (const sessionId of sessionIdsOf(item)) {
-      if (owned.has(sessionId)) return true
+      // Direct attribution only: the probed owned-set can carry ids the live
+      // gateway reports for an unrestricted admin (every session on the host),
+      // which would make the exception swallow the rule and leak other users'
+      // workspaces back into the sidebar.
+      if (deps.ownership.lookup(sessionId) === user.username) return true
     }
     return false
   }

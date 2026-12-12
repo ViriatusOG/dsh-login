@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { installAdmitShadow, installDispatchShadows, filterWorkspaceFollowFrames, peerUser, deniedRpc } from '../src/seam/dispatch-guard.ts'
 import { collectIds } from '../src/policy/remote-guard.ts'
+import { ownedSessionClosure } from '../src/policy/bridge-list-filter.ts'
 import { SessionStore } from '../src/state/session.ts'
 import { OwnershipIndex } from '../src/state/ownership.ts'
 import { buildCookieHeader } from '../src/lib/auth.ts'
@@ -418,6 +419,36 @@ describe('workspace.follow admin view preference (hide-others mode)', () => {
     const value = frames[0]!.value as { items: Array<{ workspaceId: string; sessionIds: string[] }> }
     expect(value.items.map(item => item.workspaceId)).toEqual(['ws-bob'])
     expect(value.items[0]!.sessionIds).toEqual(['s-root', 's-bob'])
+  })
+
+  it('hides a foreign workspace even when the unrestricted session probe lists its sessions', async () => {
+    const ownership = new OwnershipIndex(tmpFile())
+    ownership.record('ws-bob', 'bob')
+    ownership.record('s-bob', 'bob')
+    // An admin's in-process session.list probe is unrestricted: it reports
+    // every session on the host. The hide-others exception must not treat
+    // those ids as "the admin holds a session inside it".
+    const deps = {
+      store: new SessionStore(3600),
+      ownership,
+      sessionSource: () => ({ invoke: async () => ({ items: [{ sessionId: 's-bob' }] }) }),
+    }
+    const source = (async function* (): AsyncGenerator<Frame> {
+      yield baseline([workspace('ws-bob', ['s-bob'])])
+    })()
+    const frames = await collect(filterWorkspaceFollowFrames(source, deps, admin, 'hide-others'))
+    const value = frames[0]!.value as { items: Array<{ workspaceId: string }> }
+    expect(value.items).toEqual([])
+  })
+
+  it('does not let the closure re-attribute a child session that already belongs to someone else', async () => {
+    const ownership = new OwnershipIndex(tmpFile())
+    ownership.record('s-root', 'root')
+    ownership.record('s-bob', 'bob')
+    const items = [{ sessionId: 's-root' }, { sessionId: 's-bob', parentSessionId: 's-root' }]
+    const owned = ownedSessionClosure('root', items, ownership)
+    expect([...owned].sort()).toEqual(['s-root'])
+    expect(ownership.lookup('s-bob')).toBe('bob')
   })
 
   it('drops foreign upserts silently and forwards removes for delivered workspaces', async () => {

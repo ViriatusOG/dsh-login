@@ -101,7 +101,12 @@ export function ownedSessionClosure(
     grew = false
     for (const sid of [...owned]) {
       for (const child of byParent.get(sid) ?? []) {
-        if (!owned.has(child)) {
+        // Adopt only children that are still unattributed. An unrestricted
+        // probe (admins see every session on the host) would otherwise
+        // re-record another user's sessions under the probing admin and
+        // corrupt the sidecar — which then leaks those users' workspaces to
+        // the admin's own view.
+        if (!owned.has(child) && !ownership.has(child)) {
           owned.add(child)
           ownership.record(child, username)
           grew = true

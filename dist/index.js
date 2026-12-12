@@ -1840,7 +1840,7 @@ function ownedSessionClosure(username, items, ownership) {
     grew = false;
     for (const sid of [...owned]) {
       for (const child of byParent.get(sid) ?? []) {
-        if (!owned.has(child)) {
+        if (!owned.has(child) && !ownership.has(child)) {
           owned.add(child);
           ownership.record(child, username);
           grew = true;
@@ -2128,7 +2128,7 @@ async function* filterWorkspaceFollowFrames(source, deps, user, mode = "owner") 
     const owner = deps.ownership.lookup(workspaceId);
     if (owner === void 0 || owner === user.username) return true;
     for (const sessionId of sessionIdsOf(item)) {
-      if (owned.has(sessionId)) return true;
+      if (deps.ownership.lookup(sessionId) === user.username) return true;
     }
     return false;
   };
@@ -3201,7 +3201,7 @@ function createAdminRoutes(deps) {
 var package_default = {
   name: "@islibaodong/dsh-login",
   description: "Multi-user authentication gateway plugin for the DSH Web GUI, with per-role whole-UI gating",
-  version: "0.6.0-en.1",
+  version: "0.6.0-en.2",
   type: "module",
   main: "dist/index.js",
   exports: {
