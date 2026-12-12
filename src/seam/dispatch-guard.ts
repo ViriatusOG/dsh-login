@@ -491,13 +491,30 @@ export async function* filterWorkspaceFollowFrames(
 
   /** archived/pinned lists narrowed to what this viewer may see. */
   const keepSessionList = (ids: string[], owned: ReadonlySet<string>): string[] =>
-    mode === 'owner' ? ids.filter(sessionId => owned.has(sessionId)) : ids.filter(sessionId => !hiddenSessionIds(owned).has(sessionId))
+    mode === 'owner'
+      ? ids.filter(sessionId => owned.has(sessionId))
+      : ids.filter(sessionId => !hiddenSessionIds(owned).has(sessionId) && visibleSession(sessionId))
+
+  /**
+   * In 'hide-others' mode a session stays visible only when it belongs to the
+   * admin or to nobody. The unassigned root workspace is shared by every user
+   * (the sidebar renders it as "Ungrouped"), so keeping its full session list
+   * would leak other users' sessions into the admin's sidebar even though the
+   * foreign workspaces themselves are hidden.
+   */
+  const visibleSession = (sessionId: string): boolean => {
+    if (mode !== 'hide-others') return true
+    const owner = deps.ownership.lookup(sessionId)
+    return owner === undefined || owner === user.username
+  }
 
   const narrowItem = (item: Record<string, unknown>, owned: ReadonlySet<string>): Record<string, unknown> => ({
     ...item,
-    // 'owner' narrows to the owned sessions; 'hide-others' keeps the full
-    // session list — a visible workspace's contents are the admin's to see.
-    sessionIds: mode === 'owner' ? sessionIdsOf(item).filter(sessionId => owned.has(sessionId)) : sessionIdsOf(item),
+    // 'owner' narrows to the owned sessions; 'hide-others' narrows to the
+    // admin's own and unattributed sessions (see visibleSession).
+    sessionIds: sessionIdsOf(item).filter(sessionId =>
+      mode === 'owner' ? owned.has(sessionId) : visibleSession(sessionId),
+    ),
   })
 
   const filteredBaseline = (owned: ReadonlySet<string>): WorkspaceFollowFrameLike => {

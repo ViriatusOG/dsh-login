@@ -443,6 +443,23 @@ describe('workspace.follow admin view preference (hide-others mode)', () => {
     expect(value.items).toEqual([])
   })
 
+  it('narrows a visible shared workspace session list to the admin own and unattributed sessions', async () => {
+    const ownership = new OwnershipIndex(tmpFile())
+    ownership.record('s-root', 'root')
+    ownership.record('s-bob', 'bob')
+    const deps = { store: new SessionStore(3600), ownership, sessionSource: () => undefined }
+    // The unassigned root workspace (the sidebar's "Ungrouped" group) is
+    // shared by every user: its session list must not carry other users'.
+    const source = (async function* (): AsyncGenerator<Frame> {
+      yield baseline([workspace('ws-root', ['s-root', 's-bob', 's-free'])], ['s-bob'], ['s-free'])
+    })()
+    const frames = await collect(filterWorkspaceFollowFrames(source, deps, admin, 'hide-others'))
+    const value = frames[0]!.value as { items: Array<{ workspaceId: string; sessionIds: string[] }>; archivedSessionIds: string[]; pinnedSessionIds: string[] }
+    expect(value.items[0]!.sessionIds).toEqual(['s-root', 's-free'])
+    expect(value.archivedSessionIds).toEqual([])
+    expect(value.pinnedSessionIds).toEqual(['s-free'])
+  })
+
   it('does not let the closure re-attribute a child session that already belongs to someone else', async () => {
     const ownership = new OwnershipIndex(tmpFile())
     ownership.record('s-root', 'root')

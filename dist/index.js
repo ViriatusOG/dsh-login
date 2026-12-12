@@ -2137,12 +2137,19 @@ async function* filterWorkspaceFollowFrames(source, deps, user, mode = "owner") 
     }
     return hidden;
   };
-  const keepSessionList = (ids, owned) => mode === "owner" ? ids.filter((sessionId) => owned.has(sessionId)) : ids.filter((sessionId) => !hiddenSessionIds(owned).has(sessionId));
+  const keepSessionList = (ids, owned) => mode === "owner" ? ids.filter((sessionId) => owned.has(sessionId)) : ids.filter((sessionId) => !hiddenSessionIds(owned).has(sessionId) && visibleSession(sessionId));
+  const visibleSession = (sessionId) => {
+    if (mode !== "hide-others") return true;
+    const owner = deps.ownership.lookup(sessionId);
+    return owner === void 0 || owner === user.username;
+  };
   const narrowItem = (item, owned) => ({
     ...item,
-    // 'owner' narrows to the owned sessions; 'hide-others' keeps the full
-    // session list — a visible workspace's contents are the admin's to see.
-    sessionIds: mode === "owner" ? sessionIdsOf(item).filter((sessionId) => owned.has(sessionId)) : sessionIdsOf(item)
+    // 'owner' narrows to the owned sessions; 'hide-others' narrows to the
+    // admin's own and unattributed sessions (see visibleSession).
+    sessionIds: sessionIdsOf(item).filter(
+      (sessionId) => mode === "owner" ? owned.has(sessionId) : visibleSession(sessionId)
+    )
   });
   const filteredBaseline = (owned) => {
     const ids = order.length > 0 ? order : [...model.keys()];
@@ -3197,7 +3204,7 @@ function createAdminRoutes(deps) {
 var package_default = {
   name: "@islibaodong/dsh-login",
   description: "Multi-user authentication gateway plugin for the DSH Web GUI, with per-role whole-UI gating",
-  version: "0.6.0-en.3",
+  version: "0.6.0-en.4",
   type: "module",
   main: "dist/index.js",
   exports: {
