@@ -1883,16 +1883,18 @@ function ownedSessionClosure(username, items, ownership) {
   }
   return owned;
 }
-async function probeOwnedSessionIds(username, ownership, gateway) {
-  let items = [];
-  if (gateway !== void 0) {
-    try {
-      const value = await gateway.invoke({ namespace: "session", method: "list", args: {} });
-      const extracted = extractSessionItems(value);
-      if (extracted !== void 0) items = extracted;
-    } catch {
-    }
+async function fetchProbeItems(gateway) {
+  if (gateway === void 0) return [];
+  try {
+    const value = await gateway.invoke({ namespace: "session", method: "list", args: {} });
+    const extracted = extractSessionItems(value);
+    return extracted ?? [];
+  } catch {
+    return [];
   }
+}
+async function probeOwnedSessionIds(username, ownership, gateway) {
+  const items = await fetchProbeItems(gateway);
   return ownedSessionClosure(username, items, ownership);
 }
 function filterSessionItemsValue(value, owned, ownership, keepUnattributed = false) {
@@ -2171,7 +2173,11 @@ async function* filterWorkspaceFollowFrames(source, deps, user, mode = "owner") 
     }
     return hidden;
   };
-  const keepSessionList = (ids, owned) => mode === "owner" ? ids.filter((sessionId) => owned.has(sessionId)) : ids.filter((sessionId) => !hiddenSessionIds(owned).has(sessionId) && visibleSession(sessionId));
+  const keepSessionList = (ids, owned) => {
+    if (mode === "owner") return ids.filter((sessionId) => owned.has(sessionId));
+    const hidden = hiddenSessionIds(owned);
+    return ids.filter((sessionId) => !hidden.has(sessionId) && visibleSession(sessionId));
+  };
   const visibleSession = (sessionId) => {
     if (mode !== "hide-others") return true;
     const owner = deps.ownership.lookup(sessionId);
@@ -2205,10 +2211,29 @@ async function* filterWorkspaceFollowFrames(source, deps, user, mode = "owner") 
     const item = model.get(id);
     return item !== void 0 && visibleWorkspace(item, owned);
   };
+  const NO_SESSIONS = /* @__PURE__ */ new Set();
+  const PROBE_TTL_MS = 250;
+  let cachedItems;
+  let cachedAt = 0;
+  let cachedSource;
+  let sourceFetched = false;
+  const ownedFor = async () => {
+    if (mode === "hide-others") return NO_SESSIONS;
+    const now = Date.now();
+    if (cachedItems === void 0 || now - cachedAt >= PROBE_TTL_MS) {
+      if (!sourceFetched) {
+        cachedSource = deps.sessionSource();
+        sourceFetched = true;
+      }
+      cachedAt = now;
+      cachedItems = await fetchProbeItems(cachedSource);
+    }
+    return ownedSessionClosure(user.username, cachedItems, deps.ownership);
+  };
   for await (const raw of source) {
     if (typeof raw !== "object" || raw === null) continue;
     const frame = raw;
-    const owned = await probeOwnedSessionIds(user.username, deps.ownership, deps.sessionSource());
+    const owned = await ownedFor();
     switch (frame.type) {
       case "baseline":
       case "replace": {
@@ -3243,7 +3268,7 @@ function createAdminRoutes(deps) {
 var package_default = {
   name: "@islibaodong/dsh-login",
   description: "Multi-user authentication gateway plugin for the DSH Web GUI, with per-role whole-UI gating",
-  version: "0.6.0-en.6",
+  version: "0.6.0-en.7",
   type: "module",
   main: "dist/index.js",
   exports: {
@@ -4453,10 +4478,17 @@ function apply(ctx, config) {
           sessionsDir: join5(resolveDshHome(), "sessions"),
           usernames,
           ownership,
-          warn: (message) => console.warn(message)
+          warn: (message) => {
+            const logger = ctx.logger;
+            if (typeof logger?.warn === "function") logger.warn(message);
+            else console.warn(message);
+          }
         });
       } catch (err) {
-        console.warn(`dsh-login: ownership self-heal skipped (${String(err)})`);
+        const logger = ctx.logger;
+        const message = `dsh-login: ownership self-heal skipped (${String(err)})`;
+        if (typeof logger?.warn === "function") logger.warn(message);
+        else console.warn(message);
       }
     })();
   }, "dsh-login: ownership self-heal");

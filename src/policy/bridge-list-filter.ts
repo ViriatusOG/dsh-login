@@ -123,19 +123,24 @@ export function ownedSessionClosure(
  * returns an unrecognized shape, the sidecar's direct entries answer alone
  * (never `undefined` — filtering degrades, it does not open up).
  */
+/** Runs the gateway half of the ownership probe: the full session.list as wire headers. */
+export async function fetchProbeItems(gateway: SessionListSource | undefined): Promise<WireSessionHeader[]> {
+  if (gateway === undefined) return []
+  try {
+    const value = await gateway.invoke({ namespace: 'session', method: 'list', args: {} })
+    const extracted = extractSessionItems(value)
+    return extracted ?? []
+  } catch {
+    return [] // probe is best-effort; the sidecar still answers
+  }
+}
+
 export async function probeOwnedSessionIds(
   username: string,
   ownership: OwnershipIndex,
   gateway: SessionListSource | undefined,
 ): Promise<Set<string>> {
-  let items: WireSessionHeader[] = []
-  if (gateway !== undefined) {
-    try {
-      const value = await gateway.invoke({ namespace: 'session', method: 'list', args: {} })
-      const extracted = extractSessionItems(value)
-      if (extracted !== undefined) items = extracted
-    } catch { /* probe is best-effort; the sidecar still answers */ }
-  }
+  const items = await fetchProbeItems(gateway)
   return ownedSessionClosure(username, items, ownership)
 }
 

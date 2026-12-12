@@ -54,8 +54,8 @@ import type { SessionStore } from '../state/session.ts'
 import type { OwnershipIndex } from '../state/ownership.ts'
 import { classifyWireMethod } from '../lib/api-filter.ts'
 import { collectIds, GUARDED_ID_FIELDS } from '../policy/remote-guard.ts'
-import { probeOwnedSessionIds } from '../policy/bridge-list-filter.ts'
-import type { SessionListSource } from '../policy/bridge-list-filter.ts'
+import { fetchProbeItems, ownedSessionClosure } from '../policy/bridge-list-filter.ts'
+import type { SessionListSource, WireSessionHeader } from '../policy/bridge-list-filter.ts'
 
 /** Remote event endpoints (packages/api/gateway/src/stream-protocol.ts). */
 export const REMOTE_EVENT_STREAM_ENDPOINT = '$events'
@@ -490,10 +490,12 @@ export async function* filterWorkspaceFollowFrames(
   }
 
   /** archived/pinned lists narrowed to what this viewer may see. */
-  const keepSessionList = (ids: string[], owned: ReadonlySet<string>): string[] =>
-    mode === 'owner'
-      ? ids.filter(sessionId => owned.has(sessionId))
-      : ids.filter(sessionId => !hiddenSessionIds(owned).has(sessionId) && visibleSession(sessionId))
+  const keepSessionList = (ids: string[], owned: ReadonlySet<string>): string[] => {
+    if (mode === 'owner') return ids.filter(sessionId => owned.has(sessionId))
+    // Hoisted: building the hidden set per id would be O(archived x model).
+    const hidden = hiddenSessionIds(owned)
+    return ids.filter(sessionId => !hidden.has(sessionId) && visibleSession(sessionId))
+  }
 
   /**
    * In 'hide-others' mode a session stays visible only when it belongs to the
@@ -539,10 +541,38 @@ export async function* filterWorkspaceFollowFrames(
     return item !== undefined && visibleWorkspace(item, owned)
   }
 
+  // The owned set = live sidecar closure over the gateway's session list. The
+  // gateway round-trip is the expensive half, and frames arrive in bursts
+  // where the session population barely moves, so only the probe items are
+  // cached briefly - the closure itself reruns per frame, so ownership
+  // changes recorded between frames (new sessions, revocations, the boot
+  // heal) take effect immediately. 'hide-others' decides purely from direct
+  // attribution and never probes: an admin probe is unrestricted and could
+  // only re-corrupt the sidecar (the bug en.2 fixed).
+  const NO_SESSIONS: ReadonlySet<string> = new Set<string>()
+  const PROBE_TTL_MS = 250
+  let cachedItems: readonly WireSessionHeader[] | undefined
+  let cachedAt = 0
+  let cachedSource: SessionListSource | undefined
+  let sourceFetched = false
+  const ownedFor = async (): Promise<ReadonlySet<string>> => {
+    if (mode === 'hide-others') return NO_SESSIONS
+    const now = Date.now()
+    if (cachedItems === undefined || now - cachedAt >= PROBE_TTL_MS) {
+      if (!sourceFetched) {
+        cachedSource = deps.sessionSource()
+        sourceFetched = true
+      }
+      cachedAt = now
+      cachedItems = await fetchProbeItems(cachedSource)
+    }
+    return ownedSessionClosure(user.username, cachedItems, deps.ownership)
+  }
+
   for await (const raw of source) {
     if (typeof raw !== 'object' || raw === null) continue
     const frame = raw as WorkspaceFollowFrameLike
-    const owned = await probeOwnedSessionIds(user.username, deps.ownership, deps.sessionSource())
+    const owned = await ownedFor()
     switch (frame.type) {
       case 'baseline':
       case 'replace': {

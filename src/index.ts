@@ -388,10 +388,17 @@ export function apply(ctx: Context, config: Config): void {
           sessionsDir: join(resolveDshHome(), 'sessions'),
           usernames,
           ownership,
-          warn: (message) => console.warn(message),
+          warn: (message) => {
+            const logger = (ctx as unknown as { logger?: { warn?: (msg: string) => void } }).logger
+            if (typeof logger?.warn === 'function') logger.warn(message)
+            else console.warn(message)
+          },
         })
       } catch (err) {
-        console.warn(`dsh-login: ownership self-heal skipped (${String(err)})`)
+        const logger = (ctx as unknown as { logger?: { warn?: (msg: string) => void } }).logger
+        const message = `dsh-login: ownership self-heal skipped (${String(err)})`
+        if (typeof logger?.warn === 'function') logger.warn(message)
+        else console.warn(message)
       }
     })()
   }, 'dsh-login: ownership self-heal')
