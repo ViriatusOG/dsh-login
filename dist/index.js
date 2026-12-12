@@ -1,5 +1,5 @@
 // src/index.ts
-import { join as join4 } from "node:path";
+import { join as join5 } from "node:path";
 import { credentialRef } from "@deepseek-ai/dsh-credentials";
 
 // src/config.ts
@@ -661,6 +661,39 @@ var AdminViewSettings = class {
   }
 };
 
+// src/state/ownership-heal.ts
+import { readdir } from "node:fs/promises";
+import { join } from "node:path";
+async function healOwnershipFromSessionDirs(opts) {
+  const healed = [];
+  let entries;
+  try {
+    entries = await readdir(opts.sessionsDir);
+  } catch {
+    return { healed };
+  }
+  for (const username of opts.usernames) {
+    const suffix = `-${username}--`;
+    for (const entry of entries) {
+      if (!entry.endsWith(suffix)) continue;
+      let sessionIds;
+      try {
+        sessionIds = (await readdir(join(opts.sessionsDir, entry))).filter((name2) => name2.startsWith("session-"));
+      } catch {
+        continue;
+      }
+      for (const sessionId of sessionIds) {
+        const current = opts.ownership.lookup(sessionId);
+        if (current === username) continue;
+        opts.ownership.record(sessionId, username);
+        healed.push({ sessionId, from: current, to: username });
+        opts.warn?.(`dsh-login: healed ownership of ${sessionId} -> ${username} (was ${current ?? "unattributed"})`);
+      }
+    }
+  }
+  return { healed };
+}
+
 // src/seam/remote-web-ui-compat.ts
 var REMOTE_WEB_UI_NAMESPACE = "remote-web-ui";
 var RemoteWebUiCompat = class {
@@ -724,7 +757,7 @@ import { dirname as dirname7 } from "node:path";
 
 // src/lib/serve-static.ts
 import { readFile } from "node:fs/promises";
-import { extname, join, normalize as normalize2, resolve, sep } from "node:path";
+import { extname, join as join2, normalize as normalize2, resolve, sep } from "node:path";
 var HTML_MIME = "text/html; charset=utf-8";
 var MIME = {
   ".html": HTML_MIME,
@@ -747,7 +780,7 @@ var STATIC_MISS_CODES = /* @__PURE__ */ new Set([
   "ENOTDIR"
 ]);
 async function serveStatic(pathname, res, distRoot, distIndex, authorizeIndex, renderIndex) {
-  const target = resolve(normalize2(join(distRoot, pathname)));
+  const target = resolve(normalize2(join2(distRoot, pathname)));
   if (target !== distRoot && !target.startsWith(distRoot + sep)) {
     res.writeHead(403);
     res.end();
@@ -2691,12 +2724,12 @@ function isJsonBody(headers) {
 
 // src/state/provision.ts
 import { mkdir as mkdir7 } from "node:fs/promises";
-import { join as join2 } from "node:path";
+import { join as join3 } from "node:path";
 function sandboxSegment(username) {
   return username.split(/[/\\]/).join("_").replace(/\.\.+/g, "_").replace(/^\.+/, "_").replace(/[^A-Za-z0-9._-]/g, "_").replace(/_+/g, "_").replace(/^_+|_+$/g, "").slice(0, 96) || "user";
 }
 function userSandboxDir(root, username) {
-  return join2(root, sandboxSegment(username));
+  return join3(root, sandboxSegment(username));
 }
 var DefaultWorkspaceProvisioner = class {
   constructor(deps) {
@@ -2825,7 +2858,7 @@ function createHostSessionSource(ctx) {
 
 // src/lib/http-json.ts
 import { homedir } from "node:os";
-import { join as join3 } from "node:path";
+import { join as join4 } from "node:path";
 var MAX_JSON_BODY_BYTES = 8192;
 async function readBody(req, maxBytes = MAX_JSON_BODY_BYTES) {
   const chunks = [];
@@ -2843,7 +2876,7 @@ function sendJson(res, status, body) {
 }
 function resolveDshHome() {
   const env = process.env.DSH_HOME;
-  return env !== void 0 && env.length > 0 ? env : join3(homedir(), ".dsh");
+  return env !== void 0 && env.length > 0 ? env : join4(homedir(), ".dsh");
 }
 
 // src/http/login-api.ts
@@ -3204,7 +3237,7 @@ function createAdminRoutes(deps) {
 var package_default = {
   name: "@islibaodong/dsh-login",
   description: "Multi-user authentication gateway plugin for the DSH Web GUI, with per-role whole-UI gating",
-  version: "0.6.0-en.4",
+  version: "0.6.0-en.5",
   type: "module",
   main: "dist/index.js",
   exports: {
@@ -4262,15 +4295,15 @@ function registerGatewayFallback(webServer, handler, store, identity) {
 }
 function apply(ctx, config) {
   if (!config.enabled) return;
-  const dataDir = config.dataDir === "" ? join4(resolveDshHome(), ".dsh-login") : config.dataDir;
-  const store = new SessionStore(config.sessionTtl, join4(dataDir, "sessions.json"));
+  const dataDir = config.dataDir === "" ? join5(resolveDshHome(), ".dsh-login") : config.dataDir;
+  const store = new SessionStore(config.sessionTtl, join5(dataDir, "sessions.json"));
   const users = new UserStore(ctx.credentials, credentialRef(`${config.password}_USERS`));
-  const ownership = new OwnershipIndex(join4(dataDir, "ownership.json"));
-  const hosts = new TrustedHosts(join4(dataDir, "trusted-hosts.json"));
-  const defaultWorkspaceSetting = new DefaultWorkspaceSetting(join4(dataDir, "settings.json"), config.defaultWorkspace);
-  const remoteWebUiSetting = new BooleanSetting(join4(dataDir, "settings-remote-web-ui.json"), config.remoteWebUiCompat);
-  const adminView = new AdminViewSettings(join4(dataDir, "admin-view.json"));
-  const sidebarSetting = new BooleanSetting(join4(dataDir, "settings-sidebar.json"), true);
+  const ownership = new OwnershipIndex(join5(dataDir, "ownership.json"));
+  const hosts = new TrustedHosts(join5(dataDir, "trusted-hosts.json"));
+  const defaultWorkspaceSetting = new DefaultWorkspaceSetting(join5(dataDir, "settings.json"), config.defaultWorkspace);
+  const remoteWebUiSetting = new BooleanSetting(join5(dataDir, "settings-remote-web-ui.json"), config.remoteWebUiCompat);
+  const adminView = new AdminViewSettings(join5(dataDir, "admin-view.json"));
+  const sidebarSetting = new BooleanSetting(join5(dataDir, "settings-sidebar.json"), true);
   const remoteWebUiCompat = new RemoteWebUiCompat({
     getSettings: () => ctx.get("settings")
   });
@@ -4279,8 +4312,8 @@ function apply(ctx, config) {
   const loginDeps = { users, store, sessionTtl: config.sessionTtl, hosts, autoTrust: config.autoTrustHosts };
   const runtime = config.takeOverWebRuntime ? provideWebRuntime(ctx, config.trustedHosts) : void 0;
   const workspaceRootSetting = new WorkspaceRootSetting(
-    join4(dataDir, "settings-workspace-root.json"),
-    config.workspaceRoot === "" ? join4(resolveDshHome(), "workspaces") : config.workspaceRoot
+    join5(dataDir, "settings-workspace-root.json"),
+    config.workspaceRoot === "" ? join5(resolveDshHome(), "workspaces") : config.workspaceRoot
   );
   const provisioner = new DefaultWorkspaceProvisioner({
     workspaceRoot: () => workspaceRootSetting.get(),
@@ -4405,6 +4438,21 @@ function apply(ctx, config) {
       }, "dsh-login: dispatch-seam guard");
     });
   }
+  ctx.effect(() => {
+    void (async () => {
+      try {
+        const usernames = (await users.list()).map((record) => record.username);
+        await healOwnershipFromSessionDirs({
+          sessionsDir: join5(resolveDshHome(), "sessions"),
+          usernames,
+          ownership,
+          warn: (message) => console.warn(message)
+        });
+      } catch (err) {
+        console.warn(`dsh-login: ownership self-heal skipped (${String(err)})`);
+      }
+    })();
+  }, "dsh-login: ownership self-heal");
   const cap = deriveCapabilities({ username: "", isAdmin: false });
   const sessionBaselineScript = `window.__DSH_SESSION__={username:null,isAdmin:false,capabilities:${JSON.stringify(cap)}};`;
   ctx.effect(() => ctx.on("webserver/index-inject", (table) => {

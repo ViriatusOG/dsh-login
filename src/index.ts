@@ -14,6 +14,7 @@ import { TrustedHosts } from './state/hosts.ts'
 import { DefaultWorkspaceSetting } from './state/workspace-setting.ts'
 import { WorkspaceRootSetting } from './workspace-root-setting.ts'
 import { AdminViewSettings } from './admin-view.ts'
+import { healOwnershipFromSessionDirs } from './state/ownership-heal.ts'
 import { BooleanSetting } from './lib/boolean-setting.ts'
 import { applyWithRetry, RemoteWebUiCompat, type RemoteWebUiCompatDeps } from './seam/remote-web-ui-compat.ts'
 import { createGatewayHandler } from './seam/gateway.ts'
@@ -370,6 +371,29 @@ export function apply(ctx: Context, config: Config): void {
       }, 'dsh-login: dispatch-seam guard')
     })
   }
+
+  // Boot-time ownership self-heal: reconcile the attribution sidecar against
+  // the session-directory layout (state/ownership-heal.ts). An earlier
+  // unrestricted-probe closure could re-attribute another user's sessions to
+  // the admin; until such corruption is repaired the hide-other-users view
+  // reads the wrong owner and keeps leaking those sessions into the sidebar.
+  // Runs once per boot, narrow by design: only `--<username>--` session
+  // directories of known users, only disagreeing entries.
+  ctx.effect(() => {
+    void (async () => {
+      try {
+        const usernames = (await users.list()).map((record) => record.username)
+        await healOwnershipFromSessionDirs({
+          sessionsDir: join(resolveDshHome(), 'sessions'),
+          usernames,
+          ownership,
+          warn: (message) => console.warn(message),
+        })
+      } catch (err) {
+        console.warn(`dsh-login: ownership self-heal skipped (${String(err)})`)
+      }
+    })()
+  }, 'dsh-login: ownership self-heal')
 
   // Per-identity capability baseline, injected at render time. index-inject
   // fires before any specific user's request, so this declares the ordinary-
