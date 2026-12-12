@@ -457,24 +457,21 @@ export async function* filterWorkspaceFollowFrames(
    * May this viewer see this workspace?
    *  - 'owner': the ordinary-user rule — owned directly or via an owned session.
    *  - 'hide-others': the admin view preference — the admin's own workspaces
-   *    and the unattributed ones stay; a workspace attributed to another
-   *    username is hidden unless the admin holds a session inside it (their
-   *    own conversations must not disappear with someone else's folder).
+   *    and the unattributed ones stay; every workspace attributed to another
+   *    username is hidden, without exception. An earlier revision kept
+   *    foreign workspaces visible when the admin held a session inside them,
+   *    but with per-user folders under a shared root the admin's own sessions
+   *    regularly land inside a user's folder, so the exception matched almost
+   *    always and the switch appeared to do nothing. Hide is absolute; the
+   *    admin keeps full access through every other surface (search, direct
+   *    paths, admin panels) — it is a view preference, not a permission change.
    */
   const visibleWorkspace = (item: Record<string, unknown>, owned: ReadonlySet<string>): boolean => {
     if (mode === 'owner') return ownsWorkspace(item, owned)
     const workspaceId = item.workspaceId
     if (typeof workspaceId !== 'string' || workspaceId === '') return false
     const owner = deps.ownership.lookup(workspaceId)
-    if (owner === undefined || owner === user.username) return true
-    for (const sessionId of sessionIdsOf(item)) {
-      // Direct attribution only: the probed owned-set can carry ids the live
-      // gateway reports for an unrestricted admin (every session on the host),
-      // which would make the exception swallow the rule and leak other users'
-      // workspaces back into the sidebar.
-      if (deps.ownership.lookup(sessionId) === user.username) return true
-    }
-    return false
+    return owner === undefined || owner === user.username
   }
 
   /**

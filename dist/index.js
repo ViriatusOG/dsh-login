@@ -2126,11 +2126,7 @@ async function* filterWorkspaceFollowFrames(source, deps, user, mode = "owner") 
     const workspaceId = item.workspaceId;
     if (typeof workspaceId !== "string" || workspaceId === "") return false;
     const owner = deps.ownership.lookup(workspaceId);
-    if (owner === void 0 || owner === user.username) return true;
-    for (const sessionId of sessionIdsOf(item)) {
-      if (deps.ownership.lookup(sessionId) === user.username) return true;
-    }
-    return false;
+    return owner === void 0 || owner === user.username;
   };
   const hiddenSessionIds = (owned) => {
     const hidden = /* @__PURE__ */ new Set();
@@ -3201,7 +3197,7 @@ function createAdminRoutes(deps) {
 var package_default = {
   name: "@islibaodong/dsh-login",
   description: "Multi-user authentication gateway plugin for the DSH Web GUI, with per-role whole-UI gating",
-  version: "0.6.0-en.2",
+  version: "0.6.0-en.3",
   type: "module",
   main: "dist/index.js",
   exports: {

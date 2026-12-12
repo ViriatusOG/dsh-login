@@ -407,7 +407,7 @@ describe('workspace.follow admin view preference (hide-others mode)', () => {
     expect(value.pinnedSessionIds).toEqual([])
   })
 
-  it('keeps a foreign workspace visible when the admin owns a session inside it', async () => {
+  it('hides a foreign workspace even when the admin owns a session inside it', async () => {
     const ownership = new OwnershipIndex(tmpFile())
     ownership.record('ws-bob', 'bob')
     ownership.record('s-root', 'root')
@@ -416,9 +416,11 @@ describe('workspace.follow admin view preference (hide-others mode)', () => {
       yield baseline([workspace('ws-bob', ['s-root', 's-bob'])])
     })()
     const frames = await collect(filterWorkspaceFollowFrames(source, deps, admin, 'hide-others'))
-    const value = frames[0]!.value as { items: Array<{ workspaceId: string; sessionIds: string[] }> }
-    expect(value.items.map(item => item.workspaceId)).toEqual(['ws-bob'])
-    expect(value.items[0]!.sessionIds).toEqual(['s-root', 's-bob'])
+    // Hide is absolute: with per-user folders under a shared root the admin's
+    // own sessions regularly land inside a user's folder, so a session
+    // exception would make the switch a no-op exactly when it is needed.
+    const value = frames[0]!.value as { items: Array<{ workspaceId: string }> }
+    expect(value.items).toEqual([])
   })
 
   it('hides a foreign workspace even when the unrestricted session probe lists its sessions', async () => {
