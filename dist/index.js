@@ -22,7 +22,7 @@ var Config = z.object({
   uiRoleGate: z.boolean().default(true)
 });
 
-// src/session.ts
+// src/state/session.ts
 import { randomBytes } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { readFileSync } from "node:fs";
@@ -170,7 +170,7 @@ var SessionStore = class {
   }
 };
 
-// src/users.ts
+// src/state/users.ts
 import { randomBytes as randomBytes2, scryptSync, timingSafeEqual } from "node:crypto";
 var USERNAME_PATTERN = /^[a-zA-Z0-9_-]{1,32}$/;
 var KEY_LEN = 64;
@@ -263,7 +263,7 @@ var UserStore = class {
   }
 };
 
-// src/ownership.ts
+// src/state/ownership.ts
 import { mkdir as mkdir2, writeFile as writeFile2 } from "node:fs/promises";
 import { readFileSync as readFileSync2 } from "node:fs";
 import { dirname as dirname2 } from "node:path";
@@ -329,7 +329,7 @@ var OwnershipIndex = class {
   }
 };
 
-// src/hosts.ts
+// src/state/hosts.ts
 import { mkdir as mkdir3, writeFile as writeFile3 } from "node:fs/promises";
 import { readFileSync as readFileSync3 } from "node:fs";
 import { dirname as dirname3 } from "node:path";
@@ -449,7 +449,7 @@ var TrustedHosts = class {
   }
 };
 
-// src/boolean-setting.ts
+// src/lib/boolean-setting.ts
 import { mkdir as mkdir4, writeFile as writeFile4 } from "node:fs/promises";
 import { readFileSync as readFileSync4 } from "node:fs";
 import { dirname as dirname4 } from "node:path";
@@ -508,7 +508,7 @@ var BooleanSetting = class {
   }
 };
 
-// src/workspace-setting.ts
+// src/state/workspace-setting.ts
 var DefaultWorkspaceSetting = class extends BooleanSetting {
 };
 
@@ -661,7 +661,7 @@ var AdminViewSettings = class {
   }
 };
 
-// src/remote-web-ui-compat.ts
+// src/seam/remote-web-ui-compat.ts
 var REMOTE_WEB_UI_NAMESPACE = "remote-web-ui";
 var RemoteWebUiCompat = class {
   constructor(deps) {
@@ -718,11 +718,11 @@ async function applyWithRetry(compat, enabled, publicBaseUrl, attempts = 60, del
   return last;
 }
 
-// src/gateway.ts
+// src/seam/gateway.ts
 import { readFile as readFile2 } from "node:fs/promises";
 import { dirname as dirname7 } from "node:path";
 
-// src/serve-static.ts
+// src/lib/serve-static.ts
 import { readFile } from "node:fs/promises";
 import { extname, join, normalize as normalize2, resolve, sep } from "node:path";
 var HTML_MIME = "text/html; charset=utf-8";
@@ -774,7 +774,7 @@ async function serveStatic(pathname, res, distRoot, distIndex, authorizeIndex, r
   res.end(body);
 }
 
-// src/auth.ts
+// src/lib/auth.ts
 var COOKIE_NAME = "dsh_session";
 function extractSessionToken(cookieHeader) {
   if (cookieHeader === void 0) return void 0;
@@ -787,36 +787,33 @@ function extractSessionToken(cookieHeader) {
   return void 0;
 }
 function buildCookieHeader(token, ttlSeconds) {
-  return `${COOKIE_NAME}=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${String(ttlSeconds)}`;
+  return `${COOKIE_NAME}=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${String(ttlSeconds)}`;
 }
 function buildClearCookieHeader() {
-  return `${COOKIE_NAME}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0`;
+  return `${COOKIE_NAME}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0`;
 }
 
-// src/api-filter.ts
-var WIRE_SURFACE_DSH_VERSION = "0.2.2-rc.5";
+// src/lib/api-filter.ts
+var WIRE_SURFACE_DSH_VERSION = "0.3.0-alpha.1";
 var USER_ALLOWED = /* @__PURE__ */ new Set([
   // ── session: the conversation surface ─────────────────────────────────────
-  // `page` replaced the old `session.history`; `modelCatalog` replaced
-  // `session.models`; `initializeDefaultModel`/`selectModel` are the model
-  // picker; `canOpenWorkspacePath`/`openWorkspacePath`/
-  // `workspacePathApplications` back the "open folder" flow; `control` is the
-  // per-session steering stream; `projections` is the timeline projection.
+  // `page` replaced the old `session.history`; `selectModel` is the per-Session
+  // model picker; `control` is the per-session steering stream; `projections`
+  // is the timeline projection. 0.2.3-alpha.4 retired `initializeDefaultModel`
+  // (the host-wide default is now the admin-only `models.initializeDefaultModel`)
+  // and the open-folder trio (now the admin-only `desktopFiles.*`), so none of
+  // them is admitted here.
   "session.attachment",
   "session.cancel",
-  "session.canOpenWorkspacePath",
   "session.control",
   "session.create",
   "session.events",
   "session.follow",
   "session.fork",
-  "session.initializeDefaultModel",
   "session.list",
-  "session.modelCatalog",
   "session.observeEvent",
   "session.observeProjections",
   "session.observeState",
-  "session.openWorkspacePath",
   "session.page",
   "session.projections",
   "session.prompt",
@@ -826,7 +823,20 @@ var USER_ALLOWED = /* @__PURE__ */ new Set([
   "session.state",
   "session.updateQueue",
   "session.wait",
-  "session.workspacePathApplications",
+  // ── rewind: retract a sent message into a replacement Session (alpha.1) ────
+  // 0.3.0-alpha.1 adds the retract action: `rewind` continues the conversation
+  // from before a sent message in a new Session that takes the current one's
+  // place. The request names only the caller's own Session/message ids, which
+  // the Gateway resolves and the ownership guard checks, like `session.fork`.
+  "rewind.rewind",
+  // ── sidechat: fork a side conversation from the caller's own Session ───────
+  // 0.2.3-alpha.4: `fork(sessionId)` forks the named source into a child that
+  // joins the source's Workspace; the Session id is Gateway-resolved and the
+  // dispatch guard ownership-checks it. 0.3.0-alpha.1 adds `archiveUnused`
+  // (`SidechatArchiveUnusedRequest { sessionId }`): the Host archives the
+  // source Session's unused side conversation, i.e. the caller's own Session.
+  "sidechat.archiveUnused",
+  "sidechat.fork",
   // ── workspace: the sidebar tree (read + the user's own mutations) ─────────
   // `follow` is the tree snapshot stream (the old `workspace.list`); every
   // mutation carries ids the guard ownership-checks.
@@ -840,6 +850,10 @@ var USER_ALLOWED = /* @__PURE__ */ new Set([
   "workspace.rename",
   "workspace.unarchiveSession",
   "workspace.unpinSession",
+  // 0.2.3-alpha.4 adds the bulk archive for one Workspace. The guard
+  // ownership-checks `workspaceId` (dsh-login records it on `workspace.create`),
+  // and workspaces are per-user in this deployment, so this stays user-side.
+  "workspace.archiveAllSessions",
   // ── goals: per-session goal tracking (renamed from `goal.*`) ──────────────
   "goals.clear",
   "goals.complete",
@@ -850,8 +864,12 @@ var USER_ALLOWED = /* @__PURE__ */ new Set([
   "goals.resume",
   // ── subagents: the caller's own agent subtree ─────────────────────────────
   // 0.2.2-rc.2 renames `interruptByParent` → `interruptByUser` (the human
-  // interrupting their own tree; same session scope).
+  // interrupting their own tree; same session scope). 0.2.3-alpha.3 adds
+  // `selectModelByUser`, which sets the model of a child Session
+  // (`childSessionId`) inside the caller's own agent subtree — the same
+  // resource `subagents.prompt` already addresses.
   "subagents.interruptByUser",
+  "subagents.selectModelByUser",
   "subagents.prompt",
   // ── agentTeams: the caller's own root session's Team mode ─────────────────
   // 0.2.2-rc.2 adds the single-method namespace: toggling Team tools for the
@@ -864,8 +882,8 @@ var USER_ALLOWED = /* @__PURE__ */ new Set([
   // caller's own conversation (same trust shape as `terminal.*`).
   "actionCards.act",
   // ── forgePanel: the per-session git worktree / change-request panel ────────
-  // Every method is Session-scoped (first wire arg `sessionId: SessionId`, a
-  // resource the Gateway resolves and the remote guard ownership-checks): it
+  // Every method below is Session-scoped (first wire arg `sessionId: SessionId`,
+  // a resource the Gateway resolves and the remote guard ownership-checks): it
   // inspects the Session's own checkout, follows, reviews or merges the
   // Session's bound change requests (0.2.2-alpha.3 adds the CI-checks read
   // `changeRequestChecks` and the review publisher `submitReview`; 0.2.2-rc.2
@@ -879,7 +897,20 @@ var USER_ALLOWED = /* @__PURE__ */ new Set([
   // user inside the Session's world). Host-wide secrets are not touched; the
   // sign-in probe reports only the state of the code host of the Session's
   // own checkout.
-  "forgePanel.branches",
+  //
+  // 0.2.3-alpha.1 moves the *global* review controller (every `review*` method,
+  // addressed by repository URL with no Session resource) into the same
+  // namespace. Those are NOT Session-scoped: they act through the host's forge
+  // credentials on whatever pull request the URL names, `reviewMerge` included,
+  // so they are classified admin-only below. The four alpha.1 additions kept
+  // here (`changesLens`, `extensions`, `revisit`, `worktreeBases`) are
+  // Session-scoped reads like their neighbours. `forgePanel.branches` was
+  // retired upstream in this release. 0.2.3-alpha.3 adds two Session-scoped
+  // writers: `localWrite` (writes a file inside the Session's own checkout
+  // with stale/replaced-path guards) and `setAutoMerge` (auto-merge of the
+  // change request the Session is bound to, rejected server-side for a CR the
+  // Session does not own). The review writes and `hostReadiness` stay
+  // admin-only below.
   "forgePanel.cancelWorktree",
   "forgePanel.changeRequestChecks",
   "forgePanel.changeRequestCommits",
@@ -889,13 +920,16 @@ var USER_ALLOWED = /* @__PURE__ */ new Set([
   "forgePanel.changeRequestStates",
   "forgePanel.changeRequestText",
   "forgePanel.changeRequestViewed",
+  "forgePanel.changesLens",
   "forgePanel.continueInProject",
   "forgePanel.diffBases",
   "forgePanel.dismiss",
+  "forgePanel.extensions",
   "forgePanel.follow",
   "forgePanel.localCommits",
   "forgePanel.localDiff",
   "forgePanel.localText",
+  "forgePanel.localWrite",
   "forgePanel.markReady",
   "forgePanel.merge",
   "forgePanel.refresh",
@@ -905,11 +939,14 @@ var USER_ALLOWED = /* @__PURE__ */ new Set([
   "forgePanel.retryWorktree",
   "forgePanel.rerunChecks",
   "forgePanel.reviewerCandidates",
+  "forgePanel.revisit",
+  "forgePanel.setAutoMerge",
   "forgePanel.setFileViewed",
   "forgePanel.stopCreation",
   "forgePanel.submitReview",
   "forgePanel.track",
   "forgePanel.updateBranch",
+  "forgePanel.worktreeBases",
   "forgePanel.worktreeCleanup",
   // ── llm: the provider/model catalogs the picker renders ───────────────────
   // (`llm.providers`/`llm.models` never existed on this wire line; these are
@@ -917,6 +954,12 @@ var USER_ALLOWED = /* @__PURE__ */ new Set([
   "llm.discoverModels",
   "llm.listConfigurableProviders",
   "llm.listProviders",
+  // 0.2.3-alpha.4 replaces the removed `session.modelCatalog` with
+  // `models.catalog`, a read-only projection of the live provider registry
+  // (it also discloses the deployment default, which the picker already shows).
+  // The write half, `models.initializeDefaultModel`, changes the host-wide
+  // default and is admin-only below.
+  "models.catalog",
   // ── skills: the slash-command skill list (`skills.list`) ──────────────────
   "skills.list",
   // ── job: the background job controller ────────────────────────────────────
@@ -932,10 +975,14 @@ var USER_ALLOWED = /* @__PURE__ */ new Set([
   // user terminals run with the execution environment's system-user
   // permissions (no Agent sandbox); a stricter deployment subtracts these
   // (docs/adapt-dsh-0.1.6-alpha.2.md §4).
+  // `handBack` (0.3.0-alpha.1) releases a terminal an Agent took over back to
+  // the user (`agentId` is Gateway-resolved and the terminal id is
+  // ownership-checked, like the rest of the family).
   "terminal.attach",
   "terminal.close",
   "terminal.create",
   "terminal.environment",
+  "terminal.handBack",
   "terminal.list",
   "terminal.rename",
   "terminal.retain",
@@ -996,6 +1043,34 @@ var USER_ALLOWED = /* @__PURE__ */ new Set([
   "directoryPicker.createDirectory",
   "directoryPicker.list",
   "directoryPicker.pick",
+  // 0.2.3-alpha.4: the execution-environment option for a Session (which host
+  // its tool calls run on, and in which directory). Every method takes the
+  // Session as its first wire argument, which the Gateway resolves and the
+  // ownership guard checks; `setSelection` records only that Session's
+  // `workspace-root/change`, and the directory menu reads the registered
+  // environments through the Host's files API.
+  "environmentOption.clearSelection",
+  "environmentOption.listDirectories",
+  "environmentOption.setSelection",
+  "environmentOption.state",
+  // 0.3.0-alpha.1 renames `environmentOption.*` to `execHostOption.*` (the
+  // execution-host rename; the deprecated alias above stays on the wire for
+  // now). Same shape, same guarantee: every method takes the Session as its
+  // first wire argument, the Gateway resolves it and the ownership guard
+  // checks it.
+  "execHostOption.clearSelection",
+  "execHostOption.listDirectories",
+  "execHostOption.setSelection",
+  "execHostOption.state",
+  // ── device directory: the caller's own browser registration (alpha.1) ──────
+  // `presence` is the per-connection stream every browser tab opens (its
+  // payload is the caller's own `DevicePresence { hostId, recognition }`), and
+  // the two `report*` writers stamp browser details and recognition evidence on
+  // the calling login's own row. No other device is addressable here; the
+  // directory read and sign-out half stays admin-only below.
+  "deviceHub.presence",
+  "deviceHub.reportBrowserDetails",
+  "deviceHub.reportRecognition",
   // ── attachments, references, feedback, telemetry ──────────────────────────
   "fileReferences.list",
   "fileUploads.upload",
@@ -1004,7 +1079,15 @@ var USER_ALLOWED = /* @__PURE__ */ new Set([
   "messageFeedback.put",
   "sessionFeedback.record",
   "sessionReferenceResolver.candidates",
+  // `permissionPresets.set` (0.2.3-alpha.1) switches the approval policy of the
+  // caller's own Session through `switchPreset`; `sessionStatus.mark` /
+  // `sessionStatus.follow` read and write the per-Session read/unread state
+  // (the Gateway resolves `sessionId` and `ctx.remoteAccess.allows` filters the
+  // stream), so both stay inside the same per-user scope as `session.*`.
   "permissionPresets.catalog",
+  "permissionPresets.set",
+  "sessionStatus.follow",
+  "sessionStatus.mark",
   "productAnalytics.enabled",
   "productAnalytics.report",
   "productAnalytics.watchPolicy",
@@ -1045,6 +1128,7 @@ var ADMIN_ONLY_METHODS = /* @__PURE__ */ new Set([
   "account.startSignIn",
   "account.watch",
   "account.watchExpiry",
+  "agentPresets.composed",
   "agentPresets.list",
   "agentPresets.read",
   "agentPresets.select",
@@ -1112,6 +1196,57 @@ var ADMIN_ONLY_METHODS = /* @__PURE__ */ new Set([
   "cuaAccess.retryApproval",
   "cuaAccess.revoke",
   "cuaAccess.systemStatus",
+  // 0.2.3-alpha.4 adds the host system-input controls:
+  // `systemInputConfiguration` reads/writes the machine's input-blocking profile
+  // and `setSystemInputBlocked` flips it — host-wide, not Session-scoped.
+  "cuaAccess.setSystemInputBlocked",
+  "cuaAccess.systemInputConfiguration",
+  // 0.3.0-alpha.1 adds three Session-addressed reads: `sessionApps` and
+  // `sessionAppIcon` enumerate (and read the icon of) the applications a
+  // Session's Agent may use, `previewAvailable` reports whether app preview is
+  // supported. They take a `sessionId` the upstream service does not bind to
+  // the calling peer, so they stay with the rest of the consent surface.
+  "cuaAccess.previewAvailable",
+  "cuaAccess.sessionAppIcon",
+  "cuaAccess.sessionApps",
+  // ── appCast: an application window's preview stream (0.3.0-alpha.1) ────────
+  // `events(sessionId)` follows the window a Session's Agent selected, captured
+  // through the Desktop's shared textures; `dismiss`/`retry` take an AppCastId +
+  // visit that upstream binds to no peer. Like `officePreview`, the handle is
+  // not tied to the caller, so a non-admin could observe or control another
+  // user's application window; the namespace stays admin-side until upstream
+  // scopes it per principal.
+  "appCast.dismiss",
+  "appCast.events",
+  "appCast.retry",
+  // ── desktopFiles: open/reveal host paths in desktop applications (alpha.4) ─
+  // The replacement for the retired session.* open-folder trio. `open` takes a
+  // raw host path and the upstream check only verifies that the path maps into
+  // the environment's filesystem; it never binds the path to the calling peer.
+  // `open` can also launch an application, and `applications` lists the host's
+  // installed apps. In a multi-user deployment any signed-in user could
+  // therefore open another user's file or launch host programs, so the
+  // namespace stays admin-side until upstream scopes it per principal.
+  "desktopFiles.applications",
+  "desktopFiles.canOpen",
+  "desktopFiles.open",
+  // ── deviceHub: the host-wide device directory (0.3.0-alpha.1) ──────────────
+  // `list` enumerates every device registered on the Host (host UUID included)
+  // and `requestLogout` signs out any device by id. Operator territory, even
+  // though the caller's own registration stays user-side above.
+  "deviceHub.list",
+  "deviceHub.requestLogout",
+  // ── imConnector: the instance-wide IM bot registry (alpha.4) ───────────────
+  // Create/update/remove/watch messaging bots and write their secrets into the
+  // Host credentials store; one bot serves every Session on the Host, so this
+  // is operator configuration (the Connectors/MCP boundary).
+  "imConnector.check",
+  "imConnector.create",
+  "imConnector.provision",
+  "imConnector.removeBot",
+  "imConnector.setSecret",
+  "imConnector.update",
+  "imConnector.watch",
   // ── liveshareShares: the host's share publishing and relay management ──────
   // Upstream declares the whole surface the "Owner-only Remote surface over
   // the share-management operations": publishing Sessions to external viewers
@@ -1127,7 +1262,10 @@ var ADMIN_ONLY_METHODS = /* @__PURE__ */ new Set([
   "liveshareShares.identity",
   "liveshareShares.list",
   "liveshareShares.relay",
+  "liveshareShares.reconnect",
+  "liveshareShares.removeSessions",
   "liveshareShares.setCapabilities",
+  "liveshareShares.setPrimarySession",
   "liveshareShares.setRelay",
   "liveshareShares.stop",
   "liveshareShares.testPublish",
@@ -1137,6 +1275,133 @@ var ADMIN_ONLY_METHODS = /* @__PURE__ */ new Set([
   // (no Session scope on the wire), so it is an operator action even though
   // the rest of `schedule.*` is the caller's own surface.
   "schedule.deleteInactive",
+  // ── 0.2.3-alpha.1: the global code-host review controller ────────────────
+  // The `review*` family is the same forge panel service, but addressed by
+  // repository URL with no Session resource: it lists, reads, stages and
+  // SUBMITS/MERGES pull requests through the host's own code-host credentials
+  // (`reviewMerge`, `reviewRerunChecks`), i.e. it can touch repositories no
+  // Session owns. Operator territory, like `liveshareShares.*`.
+  "forgePanel.reviewChangeRequest",
+  "forgePanel.reviewChecks",
+  "forgePanel.reviewCommits",
+  "forgePanel.reviewCount",
+  "forgePanel.reviewDescription",
+  "forgePanel.reviewDiff",
+  "forgePanel.reviewLists",
+  "forgePanel.reviewMarkReady",
+  "forgePanel.reviewMerge",
+  "forgePanel.reviewPoll",
+  "forgePanel.reviewRefresh",
+  "forgePanel.reviewRequestReviews",
+  "forgePanel.reviewRerunChecks",
+  "forgePanel.reviewReviewerCandidates",
+  "forgePanel.reviewSetViewed",
+  "forgePanel.reviewStage",
+  "forgePanel.reviewSubmit",
+  "forgePanel.reviewText",
+  "forgePanel.reviewThreadWrite",
+  "forgePanel.reviewThreads",
+  "forgePanel.reviewUpdateBranch",
+  "forgePanel.reviewViewed",
+  // 0.2.3-alpha.3 extends the same controller: `reviewActivity` reads a pull
+  // request's activity, `reviewComment` posts a comment, `reviewSetAutoMerge`
+  // toggles auto-merge — all by repository URL through the host's
+  // credentials. `hostReadiness` reports the sign-in state of the operator's
+  // configured forge hosts (no Session resource): credential state.
+  "forgePanel.hostReadiness",
+  "forgePanel.reviewActivity",
+  "forgePanel.reviewComment",
+  "forgePanel.reviewSetAutoMerge",
+  // 0.3.0-alpha.1 adds `providerHosts` (the host's forge provider stream) and
+  // `reviewChangeState(id, change)` (a URL-addressed change-state writer) — the
+  // same no-Session-resource controller as their neighbours.
+  "forgePanel.providerHosts",
+  "forgePanel.reviewChangeState",
+  // ── connectors: the instance-wide custom MCP server registry (alpha.3) ───
+  // `saveServer`/`removeServer`/`setServerEnabled` write the Host's custom
+  // connector list and `watchServers` streams it. MCP servers run on the Host
+  // for every Session, so the registry is operator configuration — the same
+  // boundary as `mcpManager.*`.
+  "connectors.removeServer",
+  "connectors.saveServer",
+  "connectors.setServerEnabled",
+  "connectors.watchServers",
+  // 0.3.0-alpha.1 adds `importServers` (bulk import into the same registry from
+  // settings JSON or an editor's MCP config) and `scanImports` (lists the
+  // importable servers found in the host's editor configs).
+  "connectors.importServers",
+  "connectors.scanImports",
+  // ── officePreview + frameForwarding: native document preview (alpha.3) ───
+  // `officePreview.open` does resolve a Session-scoped workspace file, but the
+  // returned `documentId` is an opaque Host handle later calls do NOT bind to
+  // the calling peer upstream: `events` streams every open document's events
+  // (making other users' ids learnable) and `paint`/`pagePreview`/`selection`/
+  // `values` would then read another user's file. Until upstream scopes the
+  // handle per peer this surface stays admin-side; `frameForwarding.*`
+  // forwards Desktop shared-texture frames keyed by host-wide receiver ids and
+  // travels with it.
+  "officePreview.availability",
+  "officePreview.command",
+  "officePreview.events",
+  "officePreview.info",
+  "officePreview.input",
+  "officePreview.open",
+  "officePreview.pagePreview",
+  "officePreview.paint",
+  "officePreview.part",
+  "officePreview.presentation",
+  "officePreview.reconnect",
+  "officePreview.release",
+  "officePreview.retain",
+  "officePreview.selection",
+  "officePreview.values",
+  "officePreview.viewport",
+  "frameForwarding.events",
+  "frameForwarding.viewport",
+  // ── readAloud: Host TTS synthesis (alpha.3) ─────────────────────────────
+  // `plan`/`synthesize` cut a finalized assistant message into segments, but
+  // the audio is synthesized by the Host's configured TTS provider and billed
+  // to the operator; upstream declares the whole namespace owner-only.
+  "readAloud.configure",
+  "readAloud.follow",
+  "readAloud.plan",
+  "readAloud.sample",
+  "readAloud.synthesize",
+  // ── connectorAccounts: host connector credentials (0.2.3-alpha.1) ────────
+  // Start/cancel/watch the sign-in flows of the host's configured connectors
+  // (code host, cloud storage, …); the tokens belong to the instance, not to a
+  // browser user.
+  "connectorAccounts.cancel",
+  "connectorAccounts.start",
+  "connectorAccounts.watch",
+  // ── remoteConnection: host network pairing (0.2.3-alpha.1) ───────────────
+  // Pairing requests, QR/login URLs and connection status of the Host's
+  // remote-access service: exposing the host to other devices is operator
+  // territory (the same boundary `liveshareShares.*` sits behind).
+  "remoteConnection.cancel",
+  "remoteConnection.create",
+  "remoteConnection.decidePairing",
+  "remoteConnection.loginUrl",
+  "remoteConnection.pairingRequests",
+  "remoteConnection.status",
+  // ── pluginEvents: the host plugin-graph stream (0.2.3-alpha.1) ───────────
+  // `follow` streams every plugin-graph/rebuild event of the instance (the
+  // client-hmr surface). In a multi-user deployment the boot manifest is what
+  // dsh-login's whole-UI role gate filters, so handing non-admins the live
+  // graph would let them re-activate bundles the gate omits; admin-only.
+  "pluginEvents.follow",
+  // ── models: the host-wide default model (alpha.4) ──────────────────────────
+  // `initializeDefaultModel` saves `agentDefaultModel` (the selection every
+  // unconfigured Session inherits) after account login. Alpha.3 exposed the
+  // same operation as `session.initializeDefaultModel`, which ordinary users
+  // could reach; the rename plus this classification closes that leak.
+  "models.initializeDefaultModel",
+  // ── sessionAutoResume: host-wide interrupted-Session recovery (alpha.4) ────
+  // `watch` streams every interrupted Session on the Host (ids and titles) and
+  // `decide` resumes or dismisses any one of them by id; upstream models no
+  // per-peer scope here, so admitting it would leak other users' Sessions.
+  "sessionAutoResume.decide",
+  "sessionAutoResume.watch",
   "settings.describe",
   "settings.mutate",
   "settings.openSettingsDocument",
@@ -1161,7 +1426,7 @@ function isKnownWireMethod(method) {
   return WIRE_SURFACE.has(method);
 }
 
-// src/capabilities.ts
+// src/policy/capabilities.ts
 function userAllowedMethods() {
   return [...USER_ALLOWED];
 }
@@ -1213,7 +1478,7 @@ function allUiPlugins() {
   return [...CORE_UI_PLUGINS, ...ADMIN_ONLY_UI_PLUGINS];
 }
 
-// src/ui-gate.ts
+// src/policy/ui-gate.ts
 var BOOT_MARKER = '<script>globalThis["__DSH_BOOT__"] = ';
 var DENIED_IDS = new Set(ADMIN_ONLY_UI_PLUGINS);
 function filterBootGraph(graph) {
@@ -1281,14 +1546,15 @@ function applyUiGate(html) {
   return `${html.slice(0, jsonStart)}${rebuilt}${html.slice(end)}`;
 }
 
-// src/gateway.ts
+// src/seam/gateway.ts
 function indexRenderer(ctx, distIndex) {
-  return async () => {
+  return async (peer) => {
     const body = await readFile2(distIndex, "utf8");
     const webServer = ctx.webServer;
-    const render = webServer.renderIndex ?? webServer.applyIndexTaps.bind(webServer);
-    const peer = ctx.get("connection")?.browserPeer ?? { principal: { kind: "owner" } };
-    return await render.call(webServer, body, peer);
+    const render = webServer.renderIndex ?? webServer.applyIndexTaps?.bind(webServer);
+    if (typeof render !== "function") return body;
+    const pagePeer = peer ?? { principal: { kind: "owner" } };
+    return render.call(webServer, body, pagePeer);
   };
 }
 function createCaptureResponse() {
@@ -1336,6 +1602,8 @@ function createAuthorizeIndex(ctx) {
   return (req, res) => {
     const connection = ctx.get("connection");
     if (connection === void 0) return true;
+    if (hasAuthenticationRegistry(connection)) return true;
+    if (typeof connection.authorizeIndex !== "function") return true;
     const auth = connection.browserAuth ?? connection;
     const secure = ctx.webServer?.protocol === "https:";
     const hasTokenParam = req.url !== void 0 && /[?&]token=/.test(req.url);
@@ -1349,11 +1617,11 @@ function createAuthorizeIndex(ctx) {
     return connection.authorizeIndex(req, res);
   };
 }
-function createGatewayHandler(ctx, config, store) {
+function createGatewayHandler(ctx, config, store, identity) {
   const distRoot = dirname7(config.distIndex);
   const renderIndex = indexRenderer(ctx, config.distIndex);
   const authorizeIndex = createAuthorizeIndex(ctx);
-  return async (req, res) => {
+  return async (req, res, admitted) => {
     if (req.method !== "GET" && req.method !== "HEAD") {
       res.writeHead(405);
       res.end();
@@ -1368,7 +1636,8 @@ function createGatewayHandler(ctx, config, store) {
     }
     store.cleanup();
     const rawPath = new URL(req.url ?? "/", "http://x").pathname;
-    const render = config.uiRoleGate && !session.isAdmin ? async () => applyUiGate(await renderIndex()) : renderIndex;
+    const pagePeer = admitted ?? (token === void 0 ? void 0 : identity?.peerForSession(token, { username: session.user, isAdmin: session.isAdmin }));
+    const render = config.uiRoleGate && !session.isAdmin ? async () => applyUiGate(await renderIndex(pagePeer)) : async () => renderIndex(pagePeer);
     await serveStatic(
       decodeURIComponent(rawPath),
       res,
@@ -1379,67 +1648,157 @@ function createGatewayHandler(ctx, config, store) {
     );
   };
 }
-
-// src/path-fence.ts
-import { isAbsolute as isAbsolute2, relative, resolve as resolve2, sep as sep2 } from "node:path";
-var PATH_FENCED_METHODS = /* @__PURE__ */ new Set(["workspace.create", "session.create", "session.fork"]);
-var PATH_REQUIRED_METHODS = /* @__PURE__ */ new Set(["workspace.create"]);
-var MAX_NODES = 2e3;
-function collectAbsolutePaths(value) {
-  const found = [];
-  const stack = [value];
-  let visited = 0;
-  while (stack.length > 0 && visited < MAX_NODES) {
-    const node = stack.pop();
-    visited += 1;
-    if (typeof node === "string") {
-      if (node.length > 0 && isAbsolute2(node)) found.push(node);
-    } else if (Array.isArray(node)) {
-      stack.push(...node);
-    } else if (node !== null && typeof node === "object") {
-      stack.push(...Object.values(node));
-    }
-  }
-  return stack.length === 0 ? found : void 0;
-}
-function isInsideFolder(root, candidate) {
-  const rel = relative(resolve2(root), resolve2(candidate));
-  return rel === "" || rel !== ".." && !rel.startsWith(`..${sep2}`) && !isAbsolute2(rel);
-}
-function payloadWithinFolder(endpoint, payload, folder) {
-  if (!PATH_FENCED_METHODS.has(endpoint)) return true;
-  const paths = collectAbsolutePaths(payload);
-  if (paths === void 0) return false;
-  if (PATH_REQUIRED_METHODS.has(endpoint) && paths.length === 0) return false;
-  return paths.every((path) => isInsideFolder(folder, path));
-}
-
-// src/raw-routes.ts
-var RAW_ROUTES = [
-  {
-    method: "POST",
-    path: "/api/session/uploadFileBinary",
-    ownership: "sessionId-query"
-  }
-];
-function matchRawRoute(url, method) {
-  if (url === void 0 || method === void 0) return void 0;
-  let parsed;
+function hasAuthenticationRegistry(connection) {
   try {
-    parsed = new URL(url, "http://dsh-login.invalid/");
+    return connection.authentication !== void 0;
   } catch {
-    return void 0;
+    return false;
   }
-  const rule = RAW_ROUTES.find((candidate) => candidate.method === method.toUpperCase() && candidate.path === parsed.pathname);
-  if (rule === void 0) return void 0;
-  const rawSessionId = rule.ownership === "sessionId-query" ? parsed.searchParams.get("sessionId") : null;
-  return {
-    rule,
-    sessionId: rawSessionId === null || rawSessionId === "" ? void 0 : rawSessionId
+}
+
+// src/seam/root-route.ts
+function isRootRequest(request) {
+  if (request.method !== "GET" && request.method !== "HEAD") return false;
+  const url = new URL(request.url ?? "/", "http://dsh.invalid");
+  if (url.pathname !== "/") return false;
+  return url.searchParams.get("token") === null;
+}
+function createRootRouteListener(gateway) {
+  return async (request, response, next) => {
+    if (!isRootRequest(request)) {
+      await next();
+      return;
+    }
+    await gateway(request, response);
   };
 }
 
-// src/bridge-list-filter.ts
+// src/policy/remote-guard.ts
+var ADMIN_ONLY_NAMESPACES = /* @__PURE__ */ new Set([
+  "credentials",
+  "settings",
+  "agentPresets",
+  // DSH 0.1.6-alpha.2: the native plugin manager installs, enables, disables,
+  // and removes profile bundles — never reachable by an ordinary user.
+  "pluginManager",
+  // DSH 0.1.7-alpha.2: the account controller (`namespace: 'account'`) drives
+  // the process-wide upstream DeepSeek Platform grant — startSignIn/signOut/
+  // cancelSignIn rebind or revoke THE instance's account — and even the read
+  // projections (getState/getProfile/getBalance) expose the operator's
+  // profile and recharge-wallet balance. Entire namespace is admin-only;
+  // ordinary users are denied by default (absent from USER_ALLOWED), this is
+  // defense-in-depth, and capabilities.ts mirrors it in the two-segment deny
+  // list and the quiet-deny set.
+  "account",
+  // DSH 0.2.1-alpha.4: the plugin market (`namespace: 'pluginMarket'`) reads
+  // and WRITES the instance-wide market index list — `setIndexes` reconfigures
+  // which registries every install resolves against — and the same posture as
+  // pluginManager applies. Ordinary users are denied by default (absent from
+  // USER_ALLOWED), this is defense-in-depth, and capabilities.ts mirrors it in
+  // the two-segment deny list and the quiet-deny set.
+  "pluginMarket",
+  // DSH 0.2.1-rc.2 (dsh-login 0.3.6, issue #4): namespaces the real wire
+  // registry carries that the pre-rename allow-list never mentioned. Their
+  // methods are admin-only by construction (and already absent from
+  // USER_ALLOWED); listing the namespaces keeps this seam explicit so a future
+  // USER_ALLOWED edit cannot quietly open host-side code execution
+  // (`dynamicCordisRunner` runs plugin code on the host, `claudeCodeMods`
+  // toggles host integrations, `pluginInventory` enumerates the host plugin
+  // tree, `pluginRegistryProbe` is the plugin manager's probe).
+  "pluginInventory",
+  "pluginRegistryProbe",
+  "dynamicCordisRunner",
+  "claudeCodeMods"
+]);
+var GUARDED_ID_FIELDS = [
+  "sessionId",
+  "sessionIds",
+  "parentSessionId",
+  "parentSessionIds",
+  "childSessionId",
+  "childSessionIds",
+  "agentId",
+  "workspaceId",
+  "beforeSessionId",
+  // DSH 0.1.6-alpha.2: the scoped session identity the Gateway's
+  // workspaceFileScope lookup resolves for the document-preview surface
+  // (`workspaceFiles.*`, `officeToPdf.render`) — carries a SessionId on the
+  // wire exactly like `sessionId`.
+  "workspaceFileScopeId"
+];
+function collectIds(value) {
+  if (typeof value === "string") return value === "" ? [] : [value];
+  if (Array.isArray(value)) return value.flatMap(collectIds);
+  if (typeof value === "object" && value !== null) {
+    const record = value;
+    for (const key of ["id", "sessionId", "sessionIds", "agentId", "workspaceId"]) {
+      const nested = record[key];
+      if (nested !== void 0) return collectIds(nested);
+    }
+    for (const [k, v] of Object.entries(record)) {
+      if (GUARDED_ID_FIELDS.includes(k)) {
+        return collectIds(v);
+      }
+    }
+  }
+  return [];
+}
+function forbidden(namespace, method) {
+  return Object.assign(new Error(`dsh-login: forbidden: ${namespace}.${method}`), { code: "forbidden" });
+}
+function wrapRemoteGateway(gateway, resolveUser, owns = () => false) {
+  const allowed = (user, namespace, method) => {
+    if (user.isAdmin) return true;
+    if (ADMIN_ONLY_NAMESPACES.has(namespace)) return false;
+    return USER_ALLOWED.has(`${namespace}.${method}`);
+  };
+  const ownershipGuarded = (user, request) => {
+    if (user.isAdmin) return true;
+    for (const field of GUARDED_ID_FIELDS) {
+      for (const id of collectIds(request.args[field])) {
+        if (id !== "" && !owns(id)) return false;
+      }
+    }
+    return true;
+  };
+  const refuse = (user, request) => user === void 0 || !allowed(user, request.namespace, request.method) || !ownershipGuarded(user, request);
+  return {
+    // Forward every non-dispatch member of the live gateway unchanged
+    // (e.g. DSH 0.2.0-rc.2's `hasLiveClient()`), then override the two
+    // dispatch methods with the guarded implementations.
+    ...gateway,
+    async invoke(request) {
+      if (refuse(resolveUser(), request)) throw forbidden(request.namespace, request.method);
+      return gateway.invoke(request);
+    },
+    async stream(request) {
+      if (refuse(resolveUser(), request)) throw forbidden(request.namespace, request.method);
+      return gateway.stream(request);
+    }
+  };
+}
+function createRemoteIsolation(options) {
+  const resolveUser = () => {
+    const sid = options.currentSessionId();
+    if (sid === void 0) return void 0;
+    const adminUser = options.isAdminSession?.(sid);
+    if (adminUser !== void 0 && adminUser !== "") {
+      return { username: adminUser, isAdmin: true };
+    }
+    const username = options.ownership.lookup(sid);
+    if (username === void 0 || username === "") return void 0;
+    return { username, isAdmin: options.isAdmin?.(username) ?? false };
+  };
+  const owns = (id) => {
+    const user = resolveUser();
+    if (user === void 0) return false;
+    if (user.isAdmin) return true;
+    return options.ownership.lookup(id) === user.username;
+  };
+  return { resolveUser, owns };
+}
+
+// src/policy/bridge-list-filter.ts
 function extractSessionItems(value) {
   const items = envelopeValue(value);
   if (items === void 0) return void 0;
@@ -1564,7 +1923,470 @@ function recordOwnershipFromResponse(envelope, username, ownership) {
   }
 }
 
-// src/api-bridge-auth.ts
+// src/seam/dispatch-guard.ts
+var REMOTE_EVENT_STREAM_ENDPOINT = "$events";
+var REMOTE_EVENT_RESULT_ENDPOINT = "$events/result";
+var WORKSPACE_FOLLOW_ENDPOINT = "workspace/follow";
+var WRAPPER_CACHE_LIMIT = 1024;
+var PEER_USER = /* @__PURE__ */ Symbol("dsh-login.peer-user");
+function deniedRpc() {
+  return { ok: false, error: { code: "forbidden", message: "not permitted for this user", details: {} } };
+}
+function deniedStreamError(endpoint) {
+  return Object.assign(new Error(`dsh-login: forbidden stream: ${endpoint}`), { code: "forbidden" });
+}
+function peerUser(peer) {
+  if (typeof peer !== "object" || peer === null) return void 0;
+  const tagged = peer;
+  const user = tagged[PEER_USER];
+  if (typeof user !== "object" || user === null) return void 0;
+  const username = user.username;
+  if (typeof username !== "string" || username === "") return void 0;
+  return { username, isAdmin: user.isAdmin === true };
+}
+function installAdmitShadow(connection, deps, warn) {
+  const target = connection;
+  if (typeof target.admit !== "function") {
+    warn("dsh-login: stream guard skipped \u2014 connection service has no admit(request) surface");
+    return () => {
+    };
+  }
+  const original = target.admit;
+  const hadOwnAdmit = Object.prototype.hasOwnProperty.call(target, "admit");
+  const browserPeer = target.browserPeer;
+  const wrappers = /* @__PURE__ */ new Map();
+  const shadow = function admit(request) {
+    const admission = original.call(this, request);
+    if (typeof admission !== "object" || admission === null) return admission;
+    if (admission.peer === void 0 || admission.peer === null) return admission;
+    const isBrowser = browserPeer !== void 0 && admission.peer === browserPeer;
+    const token = extractSessionToken(request.headers?.cookie);
+    if (token !== void 0) {
+      const session = deps.store.verify(token);
+      if (session !== void 0) {
+        return { ...admission, peer: wrapTagged(admission.peer, { username: session.user, isAdmin: session.isAdmin }, token, wrappers) };
+      }
+    }
+    return isBrowser ? { rejection: 401 } : admission;
+  };
+  target.admit = shadow;
+  return () => {
+    if (target.admit !== shadow) return;
+    if (hadOwnAdmit) target.admit = original;
+    else delete target.admit;
+  };
+}
+function tagPeer(peer, user) {
+  const tagged = peer;
+  if (tagged[PEER_USER] !== void 0) return;
+  try {
+    Object.defineProperty(peer, PEER_USER, { value: user, enumerable: false, writable: false, configurable: true });
+  } catch {
+  }
+}
+function wrapTagged(peer, user, token, cache) {
+  const key = `${peer.id}|${token}`;
+  const existing = cache.get(key);
+  if (existing !== void 0) return existing;
+  const wrapper = Object.create(peer);
+  Object.defineProperty(wrapper, PEER_USER, { value: user, enumerable: false, writable: false, configurable: false });
+  cache.set(key, wrapper);
+  if (cache.size > WRAPPER_CACHE_LIMIT) {
+    const oldest = cache.keys().next();
+    if (!oldest.done) cache.delete(oldest.value);
+  }
+  return wrapper;
+}
+function installDispatchShadows(gateway, deps, warn) {
+  if (gateway === void 0) {
+    warn("dsh-login: stream guard skipped \u2014 typertGateway service is unavailable");
+    return () => {
+    };
+  }
+  const target = gateway;
+  const uninstalls = [];
+  if (typeof target.dispatchRpc === "function") {
+    uninstalls.push(shadowRpc(target, deps, warn));
+  } else {
+    warn("dsh-login: stream guard skipped \u2014 gateway service has no dispatchRpc surface");
+  }
+  if (typeof target.openWireStream === "function") {
+    uninstalls.push(shadowStream(target, deps, warn));
+  } else {
+    warn("dsh-login: stream guard skipped \u2014 gateway service has no openWireStream surface (streaming methods stay unguarded)");
+  }
+  return () => {
+    for (const uninstall of uninstalls) uninstall();
+  };
+}
+function shadowRpc(target, deps, warn) {
+  const original = target.dispatchRpc;
+  const hadOwn = Object.prototype.hasOwnProperty.call(target, "dispatchRpc");
+  const warnedUnknown = /* @__PURE__ */ new Set();
+  const shadow = function dispatchRpc(...args) {
+    if (dispatchVerdict(args[0], args[1], args[3], deps, warnedUnknown, warn) === "deny") return deniedRpc();
+    return original.apply(this, args);
+  };
+  target.dispatchRpc = shadow;
+  return () => {
+    if (target.dispatchRpc !== shadow) return;
+    if (hadOwn) target.dispatchRpc = original;
+    else delete target.dispatchRpc;
+  };
+}
+function shadowStream(target, deps, warn) {
+  const original = target.openWireStream;
+  const hadOwn = Object.prototype.hasOwnProperty.call(target, "openWireStream");
+  const warnedUnknown = /* @__PURE__ */ new Set();
+  const shadow = async function openWireStream(...args) {
+    const endpoint = args[0];
+    if (dispatchVerdict(endpoint, args[1], args[3], deps, warnedUnknown, warn) === "deny") {
+      throw deniedStreamError(typeof endpoint === "string" ? endpoint : "stream");
+    }
+    const result = await original.apply(this, args);
+    if (endpoint === WORKSPACE_FOLLOW_ENDPOINT) {
+      return wrapFollowSource(result, args[3], deps, warn);
+    }
+    return result;
+  };
+  target.openWireStream = shadow;
+  return () => {
+    if (target.openWireStream !== shadow) return;
+    if (hadOwn) target.openWireStream = original;
+    else delete target.openWireStream;
+  };
+}
+function dispatchVerdict(endpoint, payload, peer, deps, warnedUnknown, warn) {
+  const user = peerUser(peer);
+  if (user === void 0) return "pass";
+  if (user.isAdmin) return "pass";
+  if (typeof endpoint !== "string" || endpoint === "") return "pass";
+  if (endpoint === REMOTE_EVENT_STREAM_ENDPOINT || endpoint === REMOTE_EVENT_RESULT_ENDPOINT) return "pass";
+  const parts = endpoint.split("/");
+  if (parts.length !== 2) return "pass";
+  const dotted = `${parts[0]}.${parts[1]}`;
+  const classification = classifyWireMethod(dotted);
+  if (classification !== "user") {
+    if (classification === "unknown" && !warnedUnknown.has(dotted)) {
+      warnedUnknown.add(dotted);
+      warn(`dsh-login: stream guard denied unknown wire method '${dotted}' \u2014 upstream may have renamed it; refresh src/api-filter.ts`);
+    }
+    return "deny";
+  }
+  const args = readDispatchArgs(payload);
+  for (const id of guardedIds(args)) {
+    if (deps.ownership.lookup(id) !== user.username) return "deny";
+  }
+  return "pass";
+}
+function readDispatchArgs(payload) {
+  if (typeof payload !== "object" || payload === null) return void 0;
+  return payload.args;
+}
+function guardedIds(args) {
+  if (typeof args !== "object" || args === null) return [];
+  const ids = [];
+  for (const [key, value] of Object.entries(args)) {
+    if (!GUARDED_ID_FIELDS.includes(key)) continue;
+    for (const id of collectIds(value)) ids.push(id);
+  }
+  return ids;
+}
+function wrapFollowSource(source, peer, deps, warn) {
+  const user = peerUser(peer);
+  if (user === void 0) return source;
+  const hideOthers = user.isAdmin && deps.adminHide?.(user.username) === true;
+  if (user.isAdmin && !hideOthers) return source;
+  if (typeof source !== "object" || source === null) return source;
+  if (typeof source[Symbol.asyncIterator] !== "function") {
+    warn("dsh-login: workspace.follow guard skipped \u2014 upstream stream handle is not async-iterable");
+    return source;
+  }
+  return filterWorkspaceFollowFrames(source, deps, user, hideOthers ? "hide-others" : "owner");
+}
+async function* filterWorkspaceFollowFrames(source, deps, user, mode = "owner") {
+  const model = /* @__PURE__ */ new Map();
+  const delivered = /* @__PURE__ */ new Set();
+  let order = [];
+  let archived = [];
+  let pinned = [];
+  const stringList = (value) => Array.isArray(value) ? value.filter((entry) => typeof entry === "string" && entry !== "") : [];
+  const sessionIdsOf = (item) => stringList(item.sessionIds);
+  const ownsWorkspace = (item, owned) => {
+    const workspaceId = item.workspaceId;
+    if (typeof workspaceId !== "string" || workspaceId === "") return false;
+    if (deps.ownership.lookup(workspaceId) === user.username) return true;
+    for (const sessionId of sessionIdsOf(item)) {
+      if (owned.has(sessionId)) return true;
+    }
+    return false;
+  };
+  const visibleWorkspace = (item, owned) => {
+    if (mode === "owner") return ownsWorkspace(item, owned);
+    const workspaceId = item.workspaceId;
+    if (typeof workspaceId !== "string" || workspaceId === "") return false;
+    const owner = deps.ownership.lookup(workspaceId);
+    if (owner === void 0 || owner === user.username) return true;
+    for (const sessionId of sessionIdsOf(item)) {
+      if (owned.has(sessionId)) return true;
+    }
+    return false;
+  };
+  const hiddenSessionIds = (owned) => {
+    const hidden = /* @__PURE__ */ new Set();
+    if (mode !== "hide-others") return hidden;
+    for (const item of model.values()) {
+      if (visibleWorkspace(item, owned)) continue;
+      for (const sessionId of sessionIdsOf(item)) hidden.add(sessionId);
+    }
+    return hidden;
+  };
+  const keepSessionList = (ids, owned) => mode === "owner" ? ids.filter((sessionId) => owned.has(sessionId)) : ids.filter((sessionId) => !hiddenSessionIds(owned).has(sessionId));
+  const narrowItem = (item, owned) => ({
+    ...item,
+    // 'owner' narrows to the owned sessions; 'hide-others' keeps the full
+    // session list — a visible workspace's contents are the admin's to see.
+    sessionIds: mode === "owner" ? sessionIdsOf(item).filter((sessionId) => owned.has(sessionId)) : sessionIdsOf(item)
+  });
+  const filteredBaseline = (owned) => {
+    const ids = order.length > 0 ? order : [...model.keys()];
+    const items = [];
+    for (const id of ids) {
+      const item = model.get(id);
+      if (item !== void 0 && visibleWorkspace(item, owned)) items.push(narrowItem(item, owned));
+    }
+    return {
+      type: "replace",
+      value: {
+        items,
+        archivedSessionIds: keepSessionList(archived, owned),
+        pinnedSessionIds: keepSessionList(pinned, owned)
+      }
+    };
+  };
+  const visibleId = (id, owned) => {
+    const item = model.get(id);
+    return item !== void 0 && visibleWorkspace(item, owned);
+  };
+  for await (const raw of source) {
+    if (typeof raw !== "object" || raw === null) continue;
+    const frame = raw;
+    const owned = await probeOwnedSessionIds(user.username, deps.ownership, deps.sessionSource());
+    switch (frame.type) {
+      case "baseline":
+      case "replace": {
+        const value = frame.value;
+        if (typeof value !== "object" || value === null || !Array.isArray(value.items)) continue;
+        const baseline = value;
+        model.clear();
+        delivered.clear();
+        archived = stringList(baseline.archivedSessionIds);
+        pinned = stringList(baseline.pinnedSessionIds);
+        const items = [];
+        for (const entry of baseline.items) {
+          if (typeof entry !== "object" || entry === null) continue;
+          const item = entry;
+          const workspaceId = item.workspaceId;
+          if (typeof workspaceId !== "string" || workspaceId === "") continue;
+          model.set(workspaceId, item);
+          if (visibleWorkspace(item, owned)) {
+            delivered.add(workspaceId);
+            items.push(narrowItem(item, owned));
+          }
+        }
+        yield {
+          type: frame.type,
+          value: {
+            ...baseline,
+            items,
+            archivedSessionIds: keepSessionList(archived, owned),
+            pinnedSessionIds: keepSessionList(pinned, owned)
+          }
+        };
+        break;
+      }
+      case "upsert": {
+        const workspace = frame.workspace;
+        if (typeof workspace !== "object" || workspace === null) continue;
+        const item = workspace;
+        const workspaceId = item.workspaceId;
+        if (typeof workspaceId !== "string" || workspaceId === "") continue;
+        model.set(workspaceId, item);
+        if (visibleWorkspace(item, owned)) {
+          delivered.add(workspaceId);
+          yield { type: "upsert", workspace: narrowItem(item, owned) };
+        } else if (delivered.has(workspaceId)) {
+          delivered.delete(workspaceId);
+          yield filteredBaseline(owned);
+        }
+        break;
+      }
+      case "remove": {
+        const workspaceId = frame.workspaceId;
+        if (typeof workspaceId !== "string" || workspaceId === "") continue;
+        model.delete(workspaceId);
+        if (delivered.delete(workspaceId)) yield frame;
+        break;
+      }
+      case "order": {
+        order = stringList(frame.workspaceIds);
+        if (delivered.size === 0) break;
+        let lost = false;
+        for (const id of delivered) {
+          if (!visibleId(id, owned)) {
+            lost = true;
+            break;
+          }
+        }
+        if (lost) {
+          yield filteredBaseline(owned);
+          break;
+        }
+        const ids = order.length > 0 ? order : [...model.keys()];
+        yield { type: "order", workspaceIds: ids.filter((id) => visibleId(id, owned)) };
+        break;
+      }
+      case "archived": {
+        archived = stringList(frame.archivedSessionIds);
+        yield { type: "archived", archivedSessionIds: keepSessionList(archived, owned) };
+        break;
+      }
+      case "pinned": {
+        pinned = stringList(frame.pinnedSessionIds);
+        yield { type: "pinned", pinnedSessionIds: keepSessionList(pinned, owned) };
+        break;
+      }
+      default:
+        continue;
+    }
+  }
+}
+
+// src/seam/web-auth.ts
+var PEER_CACHE_LIMIT = 256;
+function readHeader(headers, name2) {
+  if (headers === void 0) return void 0;
+  const get = headers.get;
+  if (typeof get === "function") return get.call(headers, name2) ?? void 0;
+  const record = headers;
+  const value = record[name2];
+  if (typeof value === "string") return value;
+  if (Array.isArray(value)) return value.join("; ");
+  return void 0;
+}
+function sessionFromHeaders(headers, store) {
+  const token = extractSessionToken(readHeader(headers, "cookie"));
+  if (token === void 0) return void 0;
+  const session = store.verify(token);
+  if (session === void 0) return void 0;
+  return { token, user: { username: session.user, isAdmin: session.isAdmin } };
+}
+function createWebIdentity(ctx, store) {
+  const peers = /* @__PURE__ */ new Map();
+  const connection = () => ctx.get("connection");
+  function peerForSession(token, user) {
+    const existing = peers.get(token);
+    if (existing !== void 0) return existing;
+    const service = connection();
+    if (typeof service?.createPeer !== "function") return void 0;
+    if (peers.size >= PEER_CACHE_LIMIT) {
+      const oldest = peers.keys().next();
+      if (!oldest.done) {
+        const evicted = peers.get(oldest.value);
+        peers.delete(oldest.value);
+        if (evicted !== void 0) void evicted.dispose().catch(() => {
+        });
+      }
+    }
+    const peer = service.createPeer({ principal: { kind: "owner" } });
+    tagPeer(peer, user);
+    peers.set(token, peer);
+    return peer;
+  }
+  function authenticate(headers) {
+    const session = sessionFromHeaders(headers, store);
+    if (session === void 0) return void 0;
+    return peerForSession(session.token, session.user);
+  }
+  function register(service) {
+    const authentication = service.authentication;
+    if (authentication === void 0) return () => {
+    };
+    const off = authentication.register({ authenticate: (request) => authenticate(request.headers) });
+    return () => {
+      void off().catch(() => {
+      });
+    };
+  }
+  function disposeAll() {
+    const cached = [...peers.values()];
+    peers.clear();
+    for (const peer of cached) void peer.dispose().catch(() => {
+    });
+  }
+  return { peerForSession, authenticate, register, disposeAll };
+}
+
+// src/path-fence.ts
+import { isAbsolute as isAbsolute2, relative, resolve as resolve2, sep as sep2 } from "node:path";
+var PATH_FENCED_METHODS = /* @__PURE__ */ new Set(["workspace.create", "session.create", "session.fork"]);
+var PATH_REQUIRED_METHODS = /* @__PURE__ */ new Set(["workspace.create"]);
+var MAX_NODES = 2e3;
+function collectAbsolutePaths(value) {
+  const found = [];
+  const stack = [value];
+  let visited = 0;
+  while (stack.length > 0 && visited < MAX_NODES) {
+    const node = stack.pop();
+    visited += 1;
+    if (typeof node === "string") {
+      if (node.length > 0 && isAbsolute2(node)) found.push(node);
+    } else if (Array.isArray(node)) {
+      stack.push(...node);
+    } else if (node !== null && typeof node === "object") {
+      stack.push(...Object.values(node));
+    }
+  }
+  return stack.length === 0 ? found : void 0;
+}
+function isInsideFolder(root, candidate) {
+  const rel = relative(resolve2(root), resolve2(candidate));
+  return rel === "" || rel !== ".." && !rel.startsWith(`..${sep2}`) && !isAbsolute2(rel);
+}
+function payloadWithinFolder(endpoint, payload, folder) {
+  if (!PATH_FENCED_METHODS.has(endpoint)) return true;
+  const paths = collectAbsolutePaths(payload);
+  if (paths === void 0) return false;
+  if (PATH_REQUIRED_METHODS.has(endpoint) && paths.length === 0) return false;
+  return paths.every((path) => isInsideFolder(folder, path));
+}
+
+// src/lib/raw-routes.ts
+var RAW_ROUTES = [
+  {
+    method: "POST",
+    path: "/api/session/uploadFileBinary",
+    ownership: "sessionId-query"
+  }
+];
+function matchRawRoute(url, method) {
+  if (url === void 0 || method === void 0) return void 0;
+  let parsed;
+  try {
+    parsed = new URL(url, "http://dsh-login.invalid/");
+  } catch {
+    return void 0;
+  }
+  const rule = RAW_ROUTES.find((candidate) => candidate.method === method.toUpperCase() && candidate.path === parsed.pathname);
+  if (rule === void 0) return void 0;
+  const rawSessionId = rule.ownership === "sessionId-query" ? parsed.searchParams.get("sessionId") : null;
+  return {
+    rule,
+    sessionId: rawSessionId === null || rawSessionId === "" ? void 0 : rawSessionId
+  };
+}
+
+// src/seam/api-bridge-auth.ts
 var DENY_BODY_LIMIT_BYTES = 1 << 20;
 function endpointFromUrl(url) {
   if (url === void 0) return void 0;
@@ -1864,463 +2686,7 @@ function isJsonBody(headers) {
   return typeof type === "string" && type.includes("application/json");
 }
 
-// src/remote-guard.ts
-var ADMIN_ONLY_NAMESPACES = /* @__PURE__ */ new Set([
-  "credentials",
-  "settings",
-  "agentPresets",
-  // DSH 0.1.6-alpha.2: the native plugin manager installs, enables, disables,
-  // and removes profile bundles — never reachable by an ordinary user.
-  "pluginManager",
-  // DSH 0.1.7-alpha.2: the account controller (`namespace: 'account'`) drives
-  // the process-wide upstream DeepSeek Platform grant — startSignIn/signOut/
-  // cancelSignIn rebind or revoke THE instance's account — and even the read
-  // projections (getState/getProfile/getBalance) expose the operator's
-  // profile and recharge-wallet balance. Entire namespace is admin-only;
-  // ordinary users are denied by default (absent from USER_ALLOWED), this is
-  // defense-in-depth, and capabilities.ts mirrors it in the two-segment deny
-  // list and the quiet-deny set.
-  "account",
-  // DSH 0.2.1-alpha.4: the plugin market (`namespace: 'pluginMarket'`) reads
-  // and WRITES the instance-wide market index list — `setIndexes` reconfigures
-  // which registries every install resolves against — and the same posture as
-  // pluginManager applies. Ordinary users are denied by default (absent from
-  // USER_ALLOWED), this is defense-in-depth, and capabilities.ts mirrors it in
-  // the two-segment deny list and the quiet-deny set.
-  "pluginMarket",
-  // DSH 0.2.1-rc.2 (dsh-login 0.3.6, issue #4): namespaces the real wire
-  // registry carries that the pre-rename allow-list never mentioned. Their
-  // methods are admin-only by construction (and already absent from
-  // USER_ALLOWED); listing the namespaces keeps this seam explicit so a future
-  // USER_ALLOWED edit cannot quietly open host-side code execution
-  // (`dynamicCordisRunner` runs plugin code on the host, `claudeCodeMods`
-  // toggles host integrations, `pluginInventory` enumerates the host plugin
-  // tree, `pluginRegistryProbe` is the plugin manager's probe).
-  "pluginInventory",
-  "pluginRegistryProbe",
-  "dynamicCordisRunner",
-  "claudeCodeMods"
-]);
-var GUARDED_ID_FIELDS = [
-  "sessionId",
-  "sessionIds",
-  "parentSessionId",
-  "parentSessionIds",
-  "childSessionId",
-  "childSessionIds",
-  "agentId",
-  "workspaceId",
-  "beforeSessionId",
-  // DSH 0.1.6-alpha.2: the scoped session identity the Gateway's
-  // workspaceFileScope lookup resolves for the document-preview surface
-  // (`workspaceFiles.*`, `officeToPdf.render`) — carries a SessionId on the
-  // wire exactly like `sessionId`.
-  "workspaceFileScopeId"
-];
-function collectIds(value) {
-  if (typeof value === "string") return value === "" ? [] : [value];
-  if (Array.isArray(value)) return value.flatMap(collectIds);
-  if (typeof value === "object" && value !== null) {
-    const record = value;
-    for (const key of ["id", "sessionId", "sessionIds", "agentId", "workspaceId"]) {
-      const nested = record[key];
-      if (nested !== void 0) return collectIds(nested);
-    }
-    for (const [k, v] of Object.entries(record)) {
-      if (GUARDED_ID_FIELDS.includes(k)) {
-        return collectIds(v);
-      }
-    }
-  }
-  return [];
-}
-function forbidden(namespace, method) {
-  return Object.assign(new Error(`dsh-login: forbidden: ${namespace}.${method}`), { code: "forbidden" });
-}
-function wrapRemoteGateway(gateway, resolveUser, owns = () => false) {
-  const allowed = (user, namespace, method) => {
-    if (user.isAdmin) return true;
-    if (ADMIN_ONLY_NAMESPACES.has(namespace)) return false;
-    return USER_ALLOWED.has(`${namespace}.${method}`);
-  };
-  const ownershipGuarded = (user, request) => {
-    if (user.isAdmin) return true;
-    for (const field of GUARDED_ID_FIELDS) {
-      for (const id of collectIds(request.args[field])) {
-        if (id !== "" && !owns(id)) return false;
-      }
-    }
-    return true;
-  };
-  const refuse = (user, request) => user === void 0 || !allowed(user, request.namespace, request.method) || !ownershipGuarded(user, request);
-  return {
-    // Forward every non-dispatch member of the live gateway unchanged
-    // (e.g. DSH 0.2.0-rc.2's `hasLiveClient()`), then override the two
-    // dispatch methods with the guarded implementations.
-    ...gateway,
-    async invoke(request) {
-      if (refuse(resolveUser(), request)) throw forbidden(request.namespace, request.method);
-      return gateway.invoke(request);
-    },
-    async stream(request) {
-      if (refuse(resolveUser(), request)) throw forbidden(request.namespace, request.method);
-      return gateway.stream(request);
-    }
-  };
-}
-function createRemoteIsolation(options) {
-  const resolveUser = () => {
-    const sid = options.currentSessionId();
-    if (sid === void 0) return void 0;
-    const adminUser = options.isAdminSession?.(sid);
-    if (adminUser !== void 0 && adminUser !== "") {
-      return { username: adminUser, isAdmin: true };
-    }
-    const username = options.ownership.lookup(sid);
-    if (username === void 0 || username === "") return void 0;
-    return { username, isAdmin: options.isAdmin?.(username) ?? false };
-  };
-  const owns = (id) => {
-    const user = resolveUser();
-    if (user === void 0) return false;
-    if (user.isAdmin) return true;
-    return options.ownership.lookup(id) === user.username;
-  };
-  return { resolveUser, owns };
-}
-
-// src/dispatch-guard.ts
-var REMOTE_EVENT_STREAM_ENDPOINT = "$events";
-var REMOTE_EVENT_RESULT_ENDPOINT = "$events/result";
-var WORKSPACE_FOLLOW_ENDPOINT = "workspace/follow";
-var WRAPPER_CACHE_LIMIT = 1024;
-var PEER_USER = /* @__PURE__ */ Symbol("dsh-login.peer-user");
-function deniedRpc() {
-  return { ok: false, error: { code: "forbidden", message: "not permitted for this user", details: {} } };
-}
-function deniedStreamError(endpoint) {
-  return Object.assign(new Error(`dsh-login: forbidden stream: ${endpoint}`), { code: "forbidden" });
-}
-function peerUser(peer) {
-  if (typeof peer !== "object" || peer === null) return void 0;
-  const tagged = peer;
-  const user = tagged[PEER_USER];
-  if (typeof user !== "object" || user === null) return void 0;
-  const username = user.username;
-  if (typeof username !== "string" || username === "") return void 0;
-  return { username, isAdmin: user.isAdmin === true };
-}
-function installAdmitShadow(connection, deps, warn) {
-  const target = connection;
-  if (typeof target.admit !== "function") {
-    warn("dsh-login: stream guard skipped \u2014 connection service has no admit(request) surface");
-    return () => {
-    };
-  }
-  const original = target.admit;
-  const hadOwnAdmit = Object.prototype.hasOwnProperty.call(target, "admit");
-  const browserPeer = target.browserPeer;
-  const wrappers = /* @__PURE__ */ new Map();
-  const shadow = function admit(request) {
-    const admission = original.call(this, request);
-    if (typeof admission !== "object" || admission === null) return admission;
-    if (admission.peer === void 0 || admission.peer === null) return admission;
-    const isBrowser = browserPeer !== void 0 && admission.peer === browserPeer;
-    const token = extractSessionToken(request.headers?.cookie);
-    if (token !== void 0) {
-      const session = deps.store.verify(token);
-      if (session !== void 0) {
-        return { ...admission, peer: wrapTagged(admission.peer, { username: session.user, isAdmin: session.isAdmin }, token, wrappers) };
-      }
-    }
-    return isBrowser ? { rejection: 401 } : admission;
-  };
-  target.admit = shadow;
-  return () => {
-    if (target.admit !== shadow) return;
-    if (hadOwnAdmit) target.admit = original;
-    else delete target.admit;
-  };
-}
-function wrapTagged(peer, user, token, cache) {
-  const key = `${peer.id}|${token}`;
-  const existing = cache.get(key);
-  if (existing !== void 0) return existing;
-  const wrapper = Object.create(peer);
-  Object.defineProperty(wrapper, PEER_USER, { value: user, enumerable: false, writable: false, configurable: false });
-  cache.set(key, wrapper);
-  if (cache.size > WRAPPER_CACHE_LIMIT) {
-    const oldest = cache.keys().next();
-    if (!oldest.done) cache.delete(oldest.value);
-  }
-  return wrapper;
-}
-function installDispatchShadows(gateway, deps, warn) {
-  if (gateway === void 0) {
-    warn("dsh-login: stream guard skipped \u2014 typertGateway service is unavailable");
-    return () => {
-    };
-  }
-  const target = gateway;
-  const uninstalls = [];
-  if (typeof target.dispatchRpc === "function") {
-    uninstalls.push(shadowRpc(target, deps, warn));
-  } else {
-    warn("dsh-login: stream guard skipped \u2014 gateway service has no dispatchRpc surface");
-  }
-  if (typeof target.openWireStream === "function") {
-    uninstalls.push(shadowStream(target, deps, warn));
-  } else {
-    warn("dsh-login: stream guard skipped \u2014 gateway service has no openWireStream surface (streaming methods stay unguarded)");
-  }
-  return () => {
-    for (const uninstall of uninstalls) uninstall();
-  };
-}
-function shadowRpc(target, deps, warn) {
-  const original = target.dispatchRpc;
-  const hadOwn = Object.prototype.hasOwnProperty.call(target, "dispatchRpc");
-  const warnedUnknown = /* @__PURE__ */ new Set();
-  const shadow = function dispatchRpc(...args) {
-    if (dispatchVerdict(args[0], args[1], args[3], deps, warnedUnknown, warn) === "deny") return deniedRpc();
-    return original.apply(this, args);
-  };
-  target.dispatchRpc = shadow;
-  return () => {
-    if (target.dispatchRpc !== shadow) return;
-    if (hadOwn) target.dispatchRpc = original;
-    else delete target.dispatchRpc;
-  };
-}
-function shadowStream(target, deps, warn) {
-  const original = target.openWireStream;
-  const hadOwn = Object.prototype.hasOwnProperty.call(target, "openWireStream");
-  const warnedUnknown = /* @__PURE__ */ new Set();
-  const shadow = async function openWireStream(...args) {
-    const endpoint = args[0];
-    if (dispatchVerdict(endpoint, args[1], args[3], deps, warnedUnknown, warn) === "deny") {
-      throw deniedStreamError(typeof endpoint === "string" ? endpoint : "stream");
-    }
-    const result = await original.apply(this, args);
-    if (endpoint === WORKSPACE_FOLLOW_ENDPOINT) {
-      return wrapFollowSource(result, args[3], deps, warn);
-    }
-    return result;
-  };
-  target.openWireStream = shadow;
-  return () => {
-    if (target.openWireStream !== shadow) return;
-    if (hadOwn) target.openWireStream = original;
-    else delete target.openWireStream;
-  };
-}
-function dispatchVerdict(endpoint, payload, peer, deps, warnedUnknown, warn) {
-  const user = peerUser(peer);
-  if (user === void 0) return "pass";
-  if (user.isAdmin) return "pass";
-  if (typeof endpoint !== "string" || endpoint === "") return "pass";
-  if (endpoint === REMOTE_EVENT_STREAM_ENDPOINT || endpoint === REMOTE_EVENT_RESULT_ENDPOINT) return "pass";
-  const parts = endpoint.split("/");
-  if (parts.length !== 2) return "pass";
-  const dotted = `${parts[0]}.${parts[1]}`;
-  const classification = classifyWireMethod(dotted);
-  if (classification !== "user") {
-    if (classification === "unknown" && !warnedUnknown.has(dotted)) {
-      warnedUnknown.add(dotted);
-      warn(`dsh-login: stream guard denied unknown wire method '${dotted}' \u2014 upstream may have renamed it; refresh src/api-filter.ts`);
-    }
-    return "deny";
-  }
-  const args = readDispatchArgs(payload);
-  for (const id of guardedIds(args)) {
-    if (deps.ownership.lookup(id) !== user.username) return "deny";
-  }
-  return "pass";
-}
-function readDispatchArgs(payload) {
-  if (typeof payload !== "object" || payload === null) return void 0;
-  return payload.args;
-}
-function guardedIds(args) {
-  if (typeof args !== "object" || args === null) return [];
-  const ids = [];
-  for (const [key, value] of Object.entries(args)) {
-    if (!GUARDED_ID_FIELDS.includes(key)) continue;
-    for (const id of collectIds(value)) ids.push(id);
-  }
-  return ids;
-}
-function wrapFollowSource(source, peer, deps, warn) {
-  const user = peerUser(peer);
-  if (user === void 0) return source;
-  const hideOthers = user.isAdmin && deps.adminHide?.(user.username) === true;
-  if (user.isAdmin && !hideOthers) return source;
-  if (typeof source !== "object" || source === null) return source;
-  if (typeof source[Symbol.asyncIterator] !== "function") {
-    warn("dsh-login: workspace.follow guard skipped \u2014 upstream stream handle is not async-iterable");
-    return source;
-  }
-  return filterWorkspaceFollowFrames(source, deps, user, hideOthers ? "hide-others" : "owner");
-}
-async function* filterWorkspaceFollowFrames(source, deps, user, mode = "owner") {
-  const model = /* @__PURE__ */ new Map();
-  const delivered = /* @__PURE__ */ new Set();
-  let order = [];
-  let archived = [];
-  let pinned = [];
-  const stringList = (value) => Array.isArray(value) ? value.filter((entry) => typeof entry === "string" && entry !== "") : [];
-  const sessionIdsOf = (item) => stringList(item.sessionIds);
-  const ownsWorkspace = (item, owned) => {
-    const workspaceId = item.workspaceId;
-    if (typeof workspaceId !== "string" || workspaceId === "") return false;
-    if (deps.ownership.lookup(workspaceId) === user.username) return true;
-    for (const sessionId of sessionIdsOf(item)) {
-      if (owned.has(sessionId)) return true;
-    }
-    return false;
-  };
-  const visibleWorkspace = (item, owned) => {
-    if (mode === "owner") return ownsWorkspace(item, owned);
-    const workspaceId = item.workspaceId;
-    if (typeof workspaceId !== "string" || workspaceId === "") return false;
-    const owner = deps.ownership.lookup(workspaceId);
-    if (owner === void 0 || owner === user.username) return true;
-    for (const sessionId of sessionIdsOf(item)) {
-      if (owned.has(sessionId)) return true;
-    }
-    return false;
-  };
-  const hiddenSessionIds = (owned) => {
-    const hidden = /* @__PURE__ */ new Set();
-    if (mode !== "hide-others") return hidden;
-    for (const item of model.values()) {
-      if (visibleWorkspace(item, owned)) continue;
-      for (const sessionId of sessionIdsOf(item)) hidden.add(sessionId);
-    }
-    return hidden;
-  };
-  const keepSessionList = (ids, owned) => mode === "owner" ? ids.filter((sessionId) => owned.has(sessionId)) : ids.filter((sessionId) => !hiddenSessionIds(owned).has(sessionId));
-  const narrowItem = (item, owned) => ({
-    ...item,
-    // 'owner' narrows to the owned sessions; 'hide-others' keeps the full
-    // session list — a visible workspace's contents are the admin's to see.
-    sessionIds: mode === "owner" ? sessionIdsOf(item).filter((sessionId) => owned.has(sessionId)) : sessionIdsOf(item)
-  });
-  const filteredBaseline = (owned) => {
-    const ids = order.length > 0 ? order : [...model.keys()];
-    const items = [];
-    for (const id of ids) {
-      const item = model.get(id);
-      if (item !== void 0 && visibleWorkspace(item, owned)) items.push(narrowItem(item, owned));
-    }
-    return {
-      type: "replace",
-      value: {
-        items,
-        archivedSessionIds: keepSessionList(archived, owned),
-        pinnedSessionIds: keepSessionList(pinned, owned)
-      }
-    };
-  };
-  const visibleId = (id, owned) => {
-    const item = model.get(id);
-    return item !== void 0 && visibleWorkspace(item, owned);
-  };
-  for await (const raw of source) {
-    if (typeof raw !== "object" || raw === null) continue;
-    const frame = raw;
-    const owned = await probeOwnedSessionIds(user.username, deps.ownership, deps.sessionSource());
-    switch (frame.type) {
-      case "baseline":
-      case "replace": {
-        const value = frame.value;
-        if (typeof value !== "object" || value === null || !Array.isArray(value.items)) continue;
-        const baseline = value;
-        model.clear();
-        delivered.clear();
-        archived = stringList(baseline.archivedSessionIds);
-        pinned = stringList(baseline.pinnedSessionIds);
-        const items = [];
-        for (const entry of baseline.items) {
-          if (typeof entry !== "object" || entry === null) continue;
-          const item = entry;
-          const workspaceId = item.workspaceId;
-          if (typeof workspaceId !== "string" || workspaceId === "") continue;
-          model.set(workspaceId, item);
-          if (visibleWorkspace(item, owned)) {
-            delivered.add(workspaceId);
-            items.push(narrowItem(item, owned));
-          }
-        }
-        yield {
-          type: frame.type,
-          value: {
-            ...baseline,
-            items,
-            archivedSessionIds: keepSessionList(archived, owned),
-            pinnedSessionIds: keepSessionList(pinned, owned)
-          }
-        };
-        break;
-      }
-      case "upsert": {
-        const workspace = frame.workspace;
-        if (typeof workspace !== "object" || workspace === null) continue;
-        const item = workspace;
-        const workspaceId = item.workspaceId;
-        if (typeof workspaceId !== "string" || workspaceId === "") continue;
-        model.set(workspaceId, item);
-        if (visibleWorkspace(item, owned)) {
-          delivered.add(workspaceId);
-          yield { type: "upsert", workspace: narrowItem(item, owned) };
-        } else if (delivered.has(workspaceId)) {
-          delivered.delete(workspaceId);
-          yield filteredBaseline(owned);
-        }
-        break;
-      }
-      case "remove": {
-        const workspaceId = frame.workspaceId;
-        if (typeof workspaceId !== "string" || workspaceId === "") continue;
-        model.delete(workspaceId);
-        if (delivered.delete(workspaceId)) yield frame;
-        break;
-      }
-      case "order": {
-        order = stringList(frame.workspaceIds);
-        if (delivered.size === 0) break;
-        let lost = false;
-        for (const id of delivered) {
-          if (!visibleId(id, owned)) {
-            lost = true;
-            break;
-          }
-        }
-        if (lost) {
-          yield filteredBaseline(owned);
-          break;
-        }
-        const ids = order.length > 0 ? order : [...model.keys()];
-        yield { type: "order", workspaceIds: ids.filter((id) => visibleId(id, owned)) };
-        break;
-      }
-      case "archived": {
-        archived = stringList(frame.archivedSessionIds);
-        yield { type: "archived", archivedSessionIds: keepSessionList(archived, owned) };
-        break;
-      }
-      case "pinned": {
-        pinned = stringList(frame.pinnedSessionIds);
-        yield { type: "pinned", pinnedSessionIds: keepSessionList(pinned, owned) };
-        break;
-      }
-      default:
-        continue;
-    }
-  }
-}
-
-// src/provision.ts
+// src/state/provision.ts
 import { mkdir as mkdir7 } from "node:fs/promises";
 import { join as join2 } from "node:path";
 function sandboxSegment(username) {
@@ -2393,7 +2759,7 @@ var DefaultWorkspaceProvisioner = class {
   }
 };
 
-// src/host-session-access.ts
+// src/seam/host-session-access.ts
 function tryGetService(ctx, key) {
   try {
     const get = ctx.get;
@@ -2454,7 +2820,7 @@ function createHostSessionSource(ctx) {
   };
 }
 
-// src/http-json.ts
+// src/lib/http-json.ts
 import { homedir } from "node:os";
 import { join as join3 } from "node:path";
 var MAX_JSON_BODY_BYTES = 8192;
@@ -2477,7 +2843,10 @@ function resolveDshHome() {
   return env !== void 0 && env.length > 0 ? env : join3(homedir(), ".dsh");
 }
 
-// src/login-api.ts
+// src/http/login-api.ts
+function isCrossSiteRequest(req) {
+  return req.headers["sec-fetch-site"] === "cross-site";
+}
 async function parseCredentials(req) {
   let body;
   try {
@@ -2558,6 +2927,11 @@ function createLogoutHandler(store) {
 }
 function createLogoutRedirectHandler(store) {
   return async (req, res) => {
+    if (isCrossSiteRequest(req)) {
+      res.writeHead(403, { "Content-Type": "text/plain; charset=utf-8" });
+      res.end("cross-site logout blocked");
+      return;
+    }
     const token = extractSessionToken(req.headers.cookie);
     if (token !== void 0) store.revoke(token);
     res.setHeader("Set-Cookie", buildClearCookieHeader());
@@ -2592,7 +2966,7 @@ function createSetupHandler(deps) {
   };
 }
 
-// src/admin-api.ts
+// src/http/admin-api.ts
 import { mkdir as mkdir8 } from "node:fs/promises";
 function requireSession(deps, req) {
   const token = extractSessionToken(req.headers.cookie);
@@ -2827,7 +3201,7 @@ function createAdminRoutes(deps) {
 var package_default = {
   name: "@islibaodong/dsh-login",
   description: "Multi-user authentication gateway plugin for the DSH Web GUI, with per-role whole-UI gating",
-  version: "0.5.0-en.1",
+  version: "0.6.0-en.1",
   type: "module",
   main: "dist/index.js",
   exports: {
@@ -2864,31 +3238,31 @@ var package_default = {
     }
   },
   peerDependencies: {
-    "@deepseek-ai/cordis": "^4.0.1-rc.1 || ~4.0.5-alpha.1 || ~4.0.6-alpha.1 || ~4.1.0",
-    "@deepseek-ai/dsh-client-connection": ">=0.1.5-alpha.1 <0.2.0-0 || >=0.1.6-alpha.1 <0.2.0-0 || >=0.1.7-alpha.2 <0.2.0-0 || >=0.2.0-rc.2 <0.3.0-0 || >=0.2.1-alpha.1 <0.3.0-0 || >=0.2.2-alpha.2 <0.3.0-0",
-    "@deepseek-ai/dsh-credentials": ">=0.1.5-alpha.1 <0.2.0-0 || >=0.1.6-alpha.1 <0.2.0-0 || >=0.1.7-alpha.2 <0.2.0-0 || >=0.2.0-rc.2 <0.3.0-0 || >=0.2.1-alpha.1 <0.3.0-0 || >=0.2.2-alpha.2 <0.3.0-0",
-    "@deepseek-ai/dsh-host-frontend-static": ">=0.1.5-alpha.1 <0.2.0-0 || >=0.1.6-alpha.1 <0.2.0-0 || >=0.1.7-alpha.2 <0.2.0-0 || >=0.2.0-rc.2 <0.3.0-0 || >=0.2.1-alpha.1 <0.3.0-0 || >=0.2.2-alpha.2 <0.3.0-0",
-    "@deepseek-ai/dsh-host-webserver": ">=0.1.5-alpha.1 <0.2.0-0 || >=0.1.6-alpha.1 <0.2.0-0 || >=0.1.7-alpha.2 <0.2.0-0 || >=0.2.0-rc.2 <0.3.0-0 || >=0.2.1-alpha.1 <0.3.0-0 || >=0.2.2-alpha.2 <0.3.0-0",
-    "@deepseek-ai/dsh-settings": ">=0.1.5-alpha.1 <0.2.0-0 || >=0.1.6-alpha.1 <0.2.0-0 || >=0.1.7-alpha.2 <0.2.0-0 || >=0.2.0-rc.2 <0.3.0-0 || >=0.2.1-alpha.1 <0.3.0-0 || >=0.2.2-alpha.2 <0.3.0-0",
-    "@deepseek-ai/dsh-web-frontend": ">=0.1.5-alpha.1 <0.2.0-0 || >=0.1.6-alpha.1 <0.2.0-0 || >=0.1.7-alpha.2 <0.2.0-0 || >=0.2.0-rc.2 <0.3.0-0 || >=0.2.1-alpha.1 <0.3.0-0 || >=0.2.2-alpha.2 <0.3.0-0",
-    "@deepseek-ai/schemastery": "^3.18.1-rc.1 || ~3.18.5-alpha.1 || ~3.18.6-alpha.1 || ~3.19.0"
+    "@deepseek-ai/cordis": "^4.0.1-rc.1 || ~4.0.5-alpha.1 || ~4.0.6-alpha.1 || ~4.1.0 || ~4.2.0-alpha.1 || ~4.2.0-alpha.2 || ~4.2.0-alpha.3 || ~4.2.0-alpha.4",
+    "@deepseek-ai/dsh-client-connection": ">=0.1.5-alpha.1 <0.2.0-0 || >=0.1.6-alpha.1 <0.2.0-0 || >=0.1.7-alpha.2 <0.2.0-0 || >=0.2.0-rc.2 <0.3.0-0 || >=0.2.1-alpha.1 <0.3.0-0 || >=0.2.2-alpha.2 <0.3.0-0 || >=0.2.3-alpha.1 <0.3.0-0 || >=0.3.0-alpha.1 <0.4.0-0",
+    "@deepseek-ai/dsh-credentials": ">=0.1.5-alpha.1 <0.2.0-0 || >=0.1.6-alpha.1 <0.2.0-0 || >=0.1.7-alpha.2 <0.2.0-0 || >=0.2.0-rc.2 <0.3.0-0 || >=0.2.1-alpha.1 <0.3.0-0 || >=0.2.2-alpha.2 <0.3.0-0 || >=0.2.3-alpha.1 <0.3.0-0 || >=0.3.0-alpha.1 <0.4.0-0",
+    "@deepseek-ai/dsh-host-frontend-static": ">=0.1.5-alpha.1 <0.2.0-0 || >=0.1.6-alpha.1 <0.2.0-0 || >=0.1.7-alpha.2 <0.2.0-0 || >=0.2.0-rc.2 <0.3.0-0 || >=0.2.1-alpha.1 <0.3.0-0 || >=0.2.2-alpha.2 <0.3.0-0 || >=0.2.3-alpha.1 <0.3.0-0 || >=0.3.0-alpha.1 <0.4.0-0",
+    "@deepseek-ai/dsh-host-webserver": ">=0.1.5-alpha.1 <0.2.0-0 || >=0.1.6-alpha.1 <0.2.0-0 || >=0.1.7-alpha.2 <0.2.0-0 || >=0.2.0-rc.2 <0.3.0-0 || >=0.2.1-alpha.1 <0.3.0-0 || >=0.2.2-alpha.2 <0.3.0-0 || >=0.2.3-alpha.1 <0.3.0-0 || >=0.3.0-alpha.1 <0.4.0-0",
+    "@deepseek-ai/dsh-settings": ">=0.1.5-alpha.1 <0.2.0-0 || >=0.1.6-alpha.1 <0.2.0-0 || >=0.1.7-alpha.2 <0.2.0-0 || >=0.2.0-rc.2 <0.3.0-0 || >=0.2.1-alpha.1 <0.3.0-0 || >=0.2.2-alpha.2 <0.3.0-0 || >=0.2.3-alpha.1 <0.3.0-0 || >=0.3.0-alpha.1 <0.4.0-0",
+    "@deepseek-ai/dsh-web-frontend": ">=0.1.5-alpha.1 <0.2.0-0 || >=0.1.6-alpha.1 <0.2.0-0 || >=0.1.7-alpha.2 <0.2.0-0 || >=0.2.0-rc.2 <0.3.0-0 || >=0.2.1-alpha.1 <0.3.0-0 || >=0.2.2-alpha.2 <0.3.0-0 || >=0.2.3-alpha.1 <0.3.0-0 || >=0.3.0-alpha.1 <0.4.0-0",
+    "@deepseek-ai/schemastery": "^3.18.1-rc.1 || ~3.18.5-alpha.1 || ~3.18.6-alpha.1 || ~3.19.0 || ~3.20.0-alpha.1 || ~3.20.0-alpha.2 || ~3.20.0-alpha.3 || ~3.20.0-alpha.4"
   },
   devDependencies: {
-    "@deepseek-ai/cordis": "~4.1.0",
-    "@deepseek-ai/cordis-plugin-include": "~1.1.0",
-    "@deepseek-ai/cordis-plugin-loader": "~1.1.0",
-    "@deepseek-ai/dsh-brand": "^0.2.2-rc.5",
-    "@deepseek-ai/dsh-client-connection": "^0.2.2-rc.5",
-    "@deepseek-ai/dsh-client-file-upload": "^0.2.2-rc.5",
-    "@deepseek-ai/dsh-client-modules": "^0.2.2-rc.5",
-    "@deepseek-ai/dsh-credentials": "^0.2.2-rc.5",
-    "@deepseek-ai/dsh-host-frontend-static": "^0.2.2-rc.5",
-    "@deepseek-ai/dsh-host-webserver": "^0.2.2-rc.5",
-    "@deepseek-ai/dsh-scope": "^0.2.2-rc.5",
-    "@deepseek-ai/dsh-session": "^0.2.2-rc.5",
-    "@deepseek-ai/dsh-settings": "^0.2.2-rc.5",
-    "@deepseek-ai/dsh-web-frontend": "^0.2.2-rc.5",
-    "@deepseek-ai/schemastery": "~3.19.0",
+    "@deepseek-ai/cordis": "~4.2.0-alpha.4",
+    "@deepseek-ai/cordis-plugin-include": "~1.2.0-alpha.4",
+    "@deepseek-ai/cordis-plugin-loader": "~1.2.0-alpha.4",
+    "@deepseek-ai/dsh-brand": "^0.3.0-alpha.1",
+    "@deepseek-ai/dsh-client-connection": "^0.3.0-alpha.1",
+    "@deepseek-ai/dsh-client-file-upload": "^0.3.0-alpha.1",
+    "@deepseek-ai/dsh-client-modules": "^0.3.0-alpha.1",
+    "@deepseek-ai/dsh-credentials": "^0.3.0-alpha.1",
+    "@deepseek-ai/dsh-host-frontend-static": "^0.3.0-alpha.1",
+    "@deepseek-ai/dsh-host-webserver": "^0.3.0-alpha.1",
+    "@deepseek-ai/dsh-scope": "^0.3.0-alpha.1",
+    "@deepseek-ai/dsh-session": "^0.3.0-alpha.1",
+    "@deepseek-ai/dsh-settings": "^0.3.0-alpha.1",
+    "@deepseek-ai/dsh-web-frontend": "^0.3.0-alpha.1",
+    "@deepseek-ai/schemastery": "~3.20.0-alpha.4",
     "@types/node": "^22.20.1",
     esbuild: "^0.28.2",
     "esbuild-wasm": "^0.28.2",
@@ -2908,10 +3282,13 @@ var package_default = {
     "LICENSE",
     "README.md",
     "README.zh.md"
-  ]
+  ],
+  dependencies: {
+    "@deepseek-ai/dsh": "^0.3.0-alpha.1"
+  }
 };
 
-// src/login-page.ts
+// src/http/login-page.ts
 var VERSION = `v${package_default.version}`;
 var BOARD_JS = `
     (function () {
@@ -3758,7 +4135,7 @@ function renderSetupPage() {
   });
 }
 
-// src/web-runtime.ts
+// src/seam/web-runtime.ts
 import { networkInterfaces } from "node:os";
 import { createRequire } from "node:module";
 var ALL_INTERFACES_HOST = "0.0.0.0";
@@ -3827,7 +4204,7 @@ function provideWebRuntime(ctx, trustedHosts) {
   return runtime;
 }
 
-// src/glue.ts
+// src/seam/glue.ts
 var DSH_LOGIN_OWNERSHIP_SERVICE = "dshLoginOwnership";
 function createDshLoginIsolation(deps) {
   return createRemoteIsolation({
@@ -3861,6 +4238,25 @@ function composeDshLoginGuard(ctx, gateway) {
 // src/index.ts
 var name = "dsh-login";
 var inject = ["webServer", "credentials"];
+function registerGatewayFallback(webServer, handler, store, identity) {
+  const seat = webServer.registerFallback(handler);
+  const retained = webServer.fallback;
+  const normalized = typeof retained === "object" && retained !== null && retained.handler === handler;
+  if (!normalized) return seat;
+  seat();
+  return webServer.registerFallback({
+    handler,
+    // Require a Peer only where this deployment can actually mint one: the
+    // connection seam's provider is registered when `connection` loads. A
+    // boot without it (tests, minimal hosts) keeps serving the shell, exactly
+    // as the rc.5 path did, because the gateway still runs its own cookie wall.
+    auth: (request) => {
+      const session = sessionFromHeaders(request.headers, store);
+      if (session === void 0) return "anonymous";
+      return identity.peerForSession(session.token, session.user) === void 0 ? "anonymous" : "required";
+    }
+  });
+}
 function apply(ctx, config) {
   if (!config.enabled) return;
   const dataDir = config.dataDir === "" ? join4(resolveDshHome(), ".dsh-login") : config.dataDir;
@@ -3894,45 +4290,69 @@ function apply(ctx, config) {
   const loginPageRoute = {
     kind: "exact",
     path: "/login",
+    // DSH 0.2.3-alpha.1 admission: every route defaults to `required`, so the
+    // login wall's own pages must declare themselves reachable without a Peer
+    // (otherwise the webserver answers 503 before the cookie check runs).
+    // rc.5 lines ignore the field.
+    auth: "anonymous",
     handler: async (_req, res) => {
       const html = await users.isEmpty() ? renderSetupPage() : renderLoginPage();
       res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
       res.end(html);
     }
   };
-  const gatewayHandler = createGatewayHandler(ctx, gatewayConfig, store);
+  const identity = createWebIdentity(ctx, store);
+  const gatewayHandler = createGatewayHandler(ctx, gatewayConfig, store, identity);
   ctx.effect(() => ctx.webServer.register(loginPageRoute), "dsh-login: /login");
   ctx.effect(() => ctx.webServer.register({
     kind: "exact",
     path: "/api/auth/setup",
+    auth: "anonymous",
     handler: createSetupHandler(loginDeps)
   }), "dsh-login: /api/auth/setup");
   ctx.effect(() => ctx.webServer.register({
     kind: "exact",
     path: "/api/auth/login",
+    auth: "anonymous",
     handler: createLoginHandler(loginDeps)
   }), "dsh-login: /api/auth/login");
   ctx.effect(() => ctx.webServer.register({
     kind: "exact",
     path: "/api/auth/logout",
+    auth: "anonymous",
     handler: createLogoutHandler(store)
   }), "dsh-login: /api/auth/logout");
   ctx.effect(() => ctx.webServer.register({
     kind: "exact",
     path: "/api/auth/change-password",
+    auth: "anonymous",
     handler: createChangePasswordHandler({ users, store })
   }), "dsh-login: /api/auth/change-password");
   ctx.effect(() => ctx.webServer.register({
     kind: "exact",
     path: "/logout",
+    auth: "anonymous",
     handler: createLogoutRedirectHandler(store)
   }), "dsh-login: /logout");
   for (const route of createAdminRoutes({ users, store, hosts, defaultWorkspaceSetting, workspaceRootSetting, remoteWebUiSetting, sidebarSetting, remoteWebUiCompat, adminViewSettings: adminView, onRemoteWebUiApply: (enabled) => applyWithRetry(remoteWebUiCompat, enabled, config.remoteWebUiPublicBaseUrl, 3, 50) })) {
-    ctx.effect(() => ctx.webServer.register(route), `dsh-login: ${route.path}`);
+    ctx.effect(() => ctx.webServer.register({ ...route, auth: "anonymous" }), `dsh-login: ${route.path}`);
   }
   const bootCompat = applyWithRetry(remoteWebUiCompat, remoteWebUiSetting.get(), config.remoteWebUiPublicBaseUrl);
   void bootCompat;
-  ctx.effect(() => ctx.webServer.registerFallback(gatewayHandler), "dsh-login: gateway fallback");
+  ctx.effect(
+    () => registerGatewayFallback(ctx.webServer, gatewayHandler, store, identity),
+    "dsh-login: gateway fallback"
+  );
+  ctx.effect(
+    () => ctx.on("webserver/request", createRootRouteListener(gatewayHandler)),
+    "dsh-login: root route hook"
+  );
+  ctx.inject(["connection", "connection.authentication"], (fork) => {
+    fork.effect(
+      () => identity.register(fork.connection),
+      "dsh-login: connection authentication provider"
+    );
+  });
   if (config.apiBridgeAuth) {
     const reported = /* @__PURE__ */ new Set();
     const reportUnknownMethod = (method, username) => {
@@ -3987,7 +4407,10 @@ function apply(ctx, config) {
   ctx.effect(() => ctx.on("webserver/index-inject", (table) => {
     table.push({ kind: "script", placement: "head", text: sessionBaselineScript });
   }), "dsh-login: capability baseline injection");
-  ctx.effect(() => () => Promise.all([store.flush(), ownership.flush(), hosts.flush(), defaultWorkspaceSetting.flush(), workspaceRootSetting.flush(), remoteWebUiSetting.flush(), sidebarSetting.flush(), adminView.flush()]), "dsh-login: sessions + ownership + hosts + settings flush");
+  ctx.effect(() => () => {
+    identity.disposeAll();
+    return Promise.all([store.flush(), ownership.flush(), hosts.flush(), defaultWorkspaceSetting.flush(), workspaceRootSetting.flush(), remoteWebUiSetting.flush(), sidebarSetting.flush(), adminView.flush()]);
+  }, "dsh-login: sessions + ownership + hosts + settings flush");
 }
 export {
   Config,

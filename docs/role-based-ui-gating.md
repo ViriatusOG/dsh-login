@@ -1,18 +1,20 @@
-# Role-based whole-UI gating — evaluation (2026-11-10, re-verified 2026-11-11, 2026-11-14, 2026-11-15, 2026-11-16, 2026-11-19, 2026-11-20, 2026-11-21, 2026-11-22, 2026-11-25 and 2026-11-26)
+# Role-based whole-UI gating — evaluation (2026-11-10; re-verified through 2026-12-11 — see the log at the end)
 
-**Status: evaluated, not implemented.** Upstream DSH still exposes no per-role UI
-control (no native accounts, no identity UI, no role model), and dsh-login's
-gate is binary: **admin** vs **ordinary user**.
+**Status: binary whole-UI gate shipped (admin vs ordinary, `uiRoleGate`);
+arbitrary named roles evaluated, not implemented.** Upstream DSH still exposes no
+per-role UI control (no native accounts, no identity UI, no role model), so any
+role model is dsh-login's own — and today's gate is binary: **admin** vs
+**ordinary user**.
 
 ## 1. What ships today (verified at dsh-login 0.3.12 / DSH 0.2.2-rc.1)
 
 | Layer | Module | Model |
 |-------|--------|-------|
-| Page / whole UI | `src/ui-gate.ts` (`applyUiGate` → `filterBootGraph`) | `ADMIN_ONLY_UI_PLUGINS` deny-list applied to `window.__DSH_BOOT__` entries + batches |
-| Wire / `/api` | `src/api-filter.ts` (`classifyWireMethod`) | `USER_ALLOWED` (124 of 204) / `ADMIN_ONLY_METHODS` (79) / host-internal |
-| Two-segment domains | `src/capabilities.ts` (`ADMIN_ONLY_TWO_SEGMENT_DOMAINS`) | admin-only deny-list |
-| Identity | `src/users.ts` (`isAdmin: boolean`), `src/session.ts` | boolean, no role field |
-| Discovery | `src/capabilities.ts` (`deriveCapabilities`) | per-identity methods/domains/uiPlugins, echoed by `GET /api/auth/capabilities` |
+| Page / whole UI | `src/policy/ui-gate.ts` (`applyUiGate` → `filterBootGraph`) | `ADMIN_ONLY_UI_PLUGINS` deny-list applied to `window.__DSH_BOOT__` entries + batches |
+| Wire / `/api` | `src/lib/api-filter.ts` (`classifyWireMethod`) | `USER_ALLOWED` (124 of 204) / `ADMIN_ONLY_METHODS` (79) / host-internal |
+| Two-segment domains | `src/policy/capabilities.ts` (`ADMIN_ONLY_TWO_SEGMENT_DOMAINS`) | admin-only deny-list |
+| Identity | `src/state/users.ts` (`isAdmin: boolean`), `src/state/session.ts` | boolean, no role field |
+| Discovery | `src/policy/capabilities.ts` (`deriveCapabilities`) | per-identity methods/domains/uiPlugins, echoed by `GET /api/auth/capabilities` |
 
 Enforcement seams: the `/api` bridge wall (`apiBridgeAuth`), the dispatch-seam
 guard (`dispatch-guard.ts` — `dispatchRpc`/`openWireStream`, issue #11), and the
@@ -93,7 +95,7 @@ entries).
 |---|---|
 | Page gate is a per-request transform | `renderIndex(html: string, peer: PeerScope)` at `packages/host/webserver/src/index.ts:738`; the graph row `{ kind: 'global', name: '__DSH_BOOT__', value: graph }` at `packages/client/modules/src/index.ts:635`; `webCtx.on('webserver/index-inject', (table, peer) => …)` at `packages/api/remote-access/src/index.ts:139` |
 | No upstream role model to reuse | `git grep -nEi 'multi.?user\|multiuser\|role.?based\|\brbac\b' origin/master -- packages apps` = 1 hit, `packages/api/remote-access/README.md:2`; that engine "never checks" the owner principal, and every dsh-login user is an owner |
-| Wire classifier is bucketed | unchanged at dsh-login 0.3.12: 124 / 79 / 1 of 204 (`src/api-filter.ts`) |
+| Wire classifier is bucketed | unchanged at dsh-login 0.3.12: 124 / 79 / 1 of 204 (`src/lib/api-filter.ts`) |
 | No upstream RFC pending | upstream repo public, 0 open issues, `pushed_at` 2026-11-04T13:06:39Z; issue search for multi-user / rbac / login+accounts = 0 hits |
 
 One new observation: upstream now renders index pages **per Peer**
@@ -110,7 +112,7 @@ at the rc.3 tag `38a6a5c965`:
 |---|---|
 | Page gate is a per-request transform | `renderIndex(html: string, peer: PeerScope)` at `packages/host/webserver/src/index.ts:738`; the `{ kind: 'global', name: '__DSH_BOOT__', value: graph }` row at `packages/client/modules/src/index.ts:635`; `webCtx.on('webserver/index-inject', (table, peer) => …)` at `packages/api/remote-access/src/index.ts:139` — **all three at the same lines as 11-11** |
 | No upstream role model to reuse | `git grep -nEi 'multi.?user\|multiuser\|role.?based\|\brbac\b' dsh-v0.2.2-rc.3 -- packages apps` = exactly 1 hit, `packages/api/remote-access/README.md:2` (the standing baseline); no account store exists upstream |
-| Wire classifier is bucketed | now 140 / 85 / 1 of 226 at dsh-login 0.3.14 (`src/api-filter.ts`) — the +1 (`deepseekChatImport.limits`) is owner-only upstream and lands in USER because every dsh-login user is an owner principal |
+| Wire classifier is bucketed | now 140 / 85 / 1 of 226 at dsh-login 0.3.14 (`src/lib/api-filter.ts`) — the +1 (`deepseekChatImport.limits`) is owner-only upstream and lands in USER because every dsh-login user is an owner principal |
 
 New radar item that touches this evaluation: the unreleased master backlog
 (`rc.3..origin/master`) contains an in-progress **authentication-provider seam
@@ -130,7 +132,7 @@ carries over; re-confirmed by grep anyway):
 |---|---|
 | Page gate is a per-request transform | `renderIndex(html: string, peer: PeerScope)` at `packages/host/webserver/src/index.ts:738`; the `{ kind: 'global', name: '__DSH_BOOT__', value: graph }` row at `packages/client/modules/src/index.ts:635`; `webCtx.on('webserver/index-inject', (table, peer) => …)` at `packages/api/remote-access/src/index.ts:139` — re-grepped at the `dsh-v0.2.2-rc.3` tag, same lines as 11-14 |
 | No upstream role model to reuse | `git grep -nEi 'multi.?user\|multiuser\|role.?based\|\brbac\b' 39163dd30f -- packages apps` = exactly 1 hit, `packages/api/remote-access/README.md:2` (the standing baseline); backlog past rc.3 still 608 commits, tip unchanged |
-| Wire classifier is bucketed | unchanged at dsh-login 0.3.14: 140 / 85 / 1 of 226 (`src/api-filter.ts`); drift radar at the rc.3 checkout = 226 == 226, added [] removed [] |
+| Wire classifier is bucketed | unchanged at dsh-login 0.3.14: 140 / 85 / 1 of 226 (`src/lib/api-filter.ts`); drift radar at the rc.3 checkout = 226 == 226, added [] removed [] |
 
 Verdict and effort estimate in §3/§4 unchanged; the gateway auth-provider radar
 (11-14) still stands — tip unchanged, nothing new to re-read.
@@ -145,7 +147,7 @@ origin/master tip still `39163dd30f` (2026-11-13 15:37 +0800), backlog still
 |---|---|
 | Page gate is a per-request transform | all three levers confirmed at the same lines as 11-14: `renderIndex(html, peer)` at `packages/host/webserver/src/index.ts:738`, the `{ kind: 'global', name: '__DSH_BOOT__', value: graph }` row at `packages/client/modules/src/index.ts:635`, `webCtx.on('webserver/index-inject', …)` at `packages/api/remote-access/src/index.ts:139` |
 | No upstream role model to reuse | grep at BOTH `origin/master` tip and the rc.3 tag = exactly 1 hit, `packages/api/remote-access/README.md:2` (the standing baseline) |
-| Wire classifier is bucketed | unchanged at dsh-login 0.3.14: 140 / 85 / 1 of 226 (`src/api-filter.ts`) |
+| Wire classifier is bucketed | unchanged at dsh-login 0.3.14: 140 / 85 / 1 of 226 (`src/lib/api-filter.ts`) |
 
 Nothing new to act on. The gateway auth-provider WIP is unchanged (same tip,
 no new commits), so §4's condition (a)/(b) has not fired. Verdict and effort
@@ -160,7 +162,7 @@ since the 11-14 watch; every npm peer `next` still 0.2.2-rc.3;
 |---|---|
 | Page gate is a per-request transform | at the rc.3 tag all three levers sit at the same lines as 11-14: `renderIndex(html: string, peer: PeerScope)` at `packages/host/webserver/src/index.ts:738`, the `{ kind: 'global', name: '__DSH_BOOT__', value: graph }` row at `packages/client/modules/src/index.ts:635`, `webCtx.on('webserver/index-inject', …)` at `packages/api/remote-access/src/index.ts:139`. NEW tip-level look at `39163dd30f`: the `renderIndex` implementation has moved to `packages/host/webserver/src/index.ts:867` and the inject logic now lives in `packages/host/webserver/src/injections.ts` (`renderIndexInjections`) — unreleased-backlog refactor only, signature and per-request transform shape unchanged, lever intact |
 | No upstream role model to reuse | recurring grep at BOTH the master tip and the rc.3 tag = exactly 1 hit, `packages/api/remote-access/README.md:2` (the standing baseline) |
-| Wire classifier is bucketed | unchanged at dsh-login 0.3.14: 140 / 85 / 1 of 226 (`src/api-filter.ts`); drift radar at the rc.3 checkout = 226 == 226, added [] removed [] |
+| Wire classifier is bucketed | unchanged at dsh-login 0.3.14: 140 / 85 / 1 of 226 (`src/lib/api-filter.ts`); drift radar at the rc.3 checkout = 226 == 226, added [] removed [] |
 
 Nothing new to act on: the gateway auth-provider WIP is unchanged (same tip),
 so §4's condition (a)/(b) has not fired. Verdict and effort estimate unchanged.
@@ -176,7 +178,7 @@ main-sidebar rework) is current, released 2026-11-17.
 |---|---|
 | Page gate is a per-request transform | at the rc.3 tag all three levers sit at the same lines as 11-14: `renderIndex(html: string, peer: PeerScope)` at `packages/host/webserver/src/index.ts:738`, the `{ kind: 'global', name: '__DSH_BOOT__', value: graph }` row at `packages/client/modules/src/index.ts:635`, `webCtx.on('webserver/index-inject', …)` at `packages/api/remote-access/src/index.ts:139`. Tip-level look at `39163dd30f` still shows the unreleased refactor: `renderIndex` at `packages/host/webserver/src/index.ts:867`, inject logic in `packages/host/webserver/src/injections.ts` (`renderIndexInjections`) — signature/shape unchanged, lever intact |
 | No upstream role model to reuse | recurring grep at BOTH the master tip `39163dd30f` and the `dsh-v0.2.2-rc.3` tag = exactly 1 hit, `packages/api/remote-access/README.md:2` (the standing baseline) |
-| Wire classifier is bucketed | unchanged at dsh-login 0.3.15: 140 / 85 / 1 of 226 (`src/api-filter.ts`, pinned by `tests/wire-surface.spec.ts`); drift radar at the rc.3 checkout = 226 == 226, added [] removed [] |
+| Wire classifier is bucketed | unchanged at dsh-login 0.3.15: 140 / 85 / 1 of 226 (`src/lib/api-filter.ts`, pinned by `tests/wire-surface.spec.ts`); drift radar at the rc.3 checkout = 226 == 226, added [] removed [] |
 
 Nothing new to act on: the tip is byte-identical to 11-14/15/16, so the gateway
 auth-provider WIP has not moved and §4's condition (a)/(b) has not fired.
@@ -192,11 +194,11 @@ rc.4 (226 → 226, buckets 140 / 85 / 1 unchanged — see
 |---|---|
 | Page gate is a per-request transform | at the rc.4 tag all three levers sit at the same lines as 11-14: `renderIndex(html: string, peer: PeerScope)` at `packages/host/webserver/src/index.ts:738`, the `{ kind: 'global', name: '__DSH_BOOT__', value: graph }` row at `packages/client/modules/src/index.ts:635`, `webCtx.on('webserver/index-inject', (table, peer) => …)` at `packages/api/remote-access/src/index.ts:139`. Tip `ca33fd6843`: `renderIndex` at `packages/host/webserver/src/index.ts:867`, inject logic in `packages/host/webserver/src/injections.ts` — same unreleased refactor, signature/transform shape unchanged, lever intact |
 | No upstream role model to reuse | recurring grep at the `dsh-v0.2.2-rc.4` tag AND the new tip `ca33fd6843` = exactly 1 hit, `packages/api/remote-access/README.md:2` (the standing baseline). No account store, no role field, no permission matrix |
-| Wire classifier is bucketed | at dsh-login 0.3.17: 140 / 85 / 1 of 226 (`src/api-filter.ts`, pinned by `tests/wire-surface.spec.ts`); drift radar at the checkout = 226 == 226, added [] removed [] (the rc.3→rc.4 range touches no remote-decorated source) |
+| Wire classifier is bucketed | at dsh-login 0.3.17: 140 / 85 / 1 of 226 (`src/lib/api-filter.ts`, pinned by `tests/wire-surface.spec.ts`); drift radar at the checkout = 226 == 226, added [] removed [] (the rc.3→rc.4 range touches no remote-decorated source) |
 
 **The 11-14 "gateway auth-provider WIP" radar has graduated**: it is now an
 *implemented, unreleased* architecture — Peer-based authentication Providers.
-`ConnectionAuthentication` sits at `packages/client/connection/src/authentication.ts:14`
+`ConnectionAuthentication` sits at `packages/client/connection/src/lib/authentication.ts:14`
 as service `connection.authentication`, injected at
 `packages/client/connection/src/index.ts:129` and consumed at
 `packages/client/connection/src/rpc-host.ts:80`; the rationale note is
@@ -241,7 +243,7 @@ onto rc.5 (226 → 226, buckets 140 / 85 / 1 unchanged — see
 |---|---|
 | Page gate is a per-request transform | at the rc.5 tag all three levers sit at the same lines as 11-18: `renderIndex(html: string, peer: PeerScope)` at `packages/host/webserver/src/index.ts:738`, the `{ kind: 'global', name: '__DSH_BOOT__', value: graph }` row at `packages/client/modules/src/index.ts:635`, `webCtx.on('webserver/index-inject', (table, peer) => …)` at `packages/api/remote-access/src/index.ts:139`. The `rc.5..origin/master` backlog (1640 commits) is where the instance-scoping refactor lives; **none of it is in the release** |
 | No upstream role model to reuse | recurring grep at the `dsh-v0.2.2-rc.5` tag = exactly 1 hit, `packages/api/remote-access/README.md:2` (the standing baseline). No account store, no role field, no permission matrix. `git grep connection.authentication` at the tag returns **nothing** (exit 1) — the auth-Provider registry is still unreleased |
-| Wire classifier is bucketed | at dsh-login 0.3.18: 140 / 85 / 1 of 226 (`src/api-filter.ts`, pinned by `tests/wire-surface.spec.ts`); drift radar at the checkout = 226 == 226, added [] removed [] (the rc.4→rc.5 range's one behaviour change — route-aware web-search provider selection — touches no remote-decorated source) |
+| Wire classifier is bucketed | at dsh-login 0.3.18: 140 / 85 / 1 of 226 (`src/lib/api-filter.ts`, pinned by `tests/wire-surface.spec.ts`); drift radar at the checkout = 226 == 226, added [] removed [] (the rc.4→rc.5 range's one behaviour change — route-aware web-search provider selection — touches no remote-decorated source) |
 
 Condition (a) has not fired: the mechanism is still backlog-only, and no role
 model sits above the Peer. Verdict and effort estimate (≈1–2 days) unchanged.
@@ -260,7 +262,7 @@ dist-tag move only). dsh-login 0.3.18 stays current.
 |---|---|
 | Page gate is a per-request transform | at the rc.5 tag all three levers sit at the same lines as 11-19: `renderIndex(html: string, peer: PeerScope)` at `packages/host/webserver/src/index.ts:738`, the `{ kind: 'global', name: '__DSH_BOOT__', value: graph }` row at `packages/client/modules/src/index.ts:635`, `webCtx.on('webserver/index-inject', (table, peer) => …)` at `packages/api/remote-access/src/index.ts:139`; the instance-scoping refactor in `injections.ts` is still backlog-only |
 | No upstream role model to reuse | `git grep -nEi 'multi.?user\|multiuser\|role.?based\|\brbac\b' 9c2670d3bc -- packages apps` = exactly 1 hit, `packages/api/remote-access/README.md:2` (the standing baseline); `git grep connection.authentication` at the tag returns nothing — no auth-Provider seam, no account store, no role field |
-| Wire classifier is bucketed | unchanged at dsh-login 0.3.18: 140 / 85 / 1 of 226 (`src/api-filter.ts`, pinned by `tests/wire-surface.spec.ts`); no upstream commits since 11-19, so the 226 == 226 radar stands |
+| Wire classifier is bucketed | unchanged at dsh-login 0.3.18: 140 / 85 / 1 of 226 (`src/lib/api-filter.ts`, pinned by `tests/wire-surface.spec.ts`); no upstream commits since 11-19, so the 226 == 226 radar stands |
 
 Verdict (feasible) and effort estimate (≈1–2 days) unchanged; §4 condition (a) still has not
 fired, and the `webserver/index-inject` instance-scoping compatibility item has not shipped.
@@ -274,7 +276,7 @@ fired, and the `webserver/index-inject` instance-scoping compatibility item has 
 |---|---|
 | Page gate is a per-request transform | at the rc.5 tag all three levers sit at the same lines as 11-20: `renderIndex(html: string, peer: PeerScope)` at `packages/host/webserver/src/index.ts:738`, the `{ kind: 'global', name: '__DSH_BOOT__', value: graph }` row at `packages/client/modules/src/index.ts:635`, `webCtx.on('webserver/index-inject', (table, peer) => …)` at `packages/api/remote-access/src/index.ts:139`; the master-tip refactor (`renderIndex` at `packages/host/webserver/src/index.ts:867`, inject rows in `packages/host/webserver/src/injections.ts`) is still unreleased |
 | No upstream role model to reuse | `git grep -nEi 'multi.?user\|multiuser\|role.?based\|\brbac\b' dsh-v0.2.2-rc.5 -- packages apps` = exactly 1 hit, `packages/api/remote-access/README.md:2` (the standing baseline); `git grep connection.authentication` at the tag returns nothing — no auth-Provider seam in the release, no account store, no role field |
-| Wire classifier is bucketed | unchanged at dsh-login 0.3.18: 140 / 85 / 1 of 226 (`src/api-filter.ts`, pinned by `tests/wire-surface.spec.ts`); live `enumerateWireSurface` = 226 == 226, added [] removed [] (zero upstream commits since 11-18) |
+| Wire classifier is bucketed | unchanged at dsh-login 0.3.18: 140 / 85 / 1 of 226 (`src/lib/api-filter.ts`, pinned by `tests/wire-surface.spec.ts`); live `enumerateWireSurface` = 226 == 226, added [] removed [] (zero upstream commits since 11-18) |
 
 Verdict (feasible) and effort estimate (≈1–2 days) unchanged; §4 condition (a) still has not
 fired, and the `webserver/index-inject` instance-scoping compatibility item has not shipped.
@@ -294,7 +296,7 @@ whole-UI gating seams are the same shape:
 | HMR re-send survives only one seam | `packages/client/hmr/src/plugin-events.ts:77,97` re-sends `graphFor(follower.principal)`, so an `index-inject`-only splice would be undone on the next rebuild — wrapping `clientModules.graphFor` remains required |
 | `webserver/authorize` cannot gate roles | the bail event sees `WebAuthRequest` (headers/method/url/transport) and a policy string, **not** a resolved principal; it can allow/deny traffic, not choose a role's UI |
 | No upstream role model to reuse | `PrincipalMap` still declares only `owner` (`packages/typert/protocol/src/types.ts:455`); the new `connection.authentication` registry landed, so a plugin *can* mint Peers with its own principal kind — but every business package must then register a policy for that kind through `remoteAccess.registerPolicy(kind, policy)`, and `/api` exact routes stay owner-only |
-| Wire classifier is bucketed | 146 / 117 / 1 of **264** (`src/api-filter.ts`, pinned by `tests/wire-surface.spec.ts`); fixture dumped from the tag worktree, `dshVersion 0.2.3-alpha.1` |
+| Wire classifier is bucketed | 146 / 117 / 1 of **264** (`src/lib/api-filter.ts`, pinned by `tests/wire-surface.spec.ts`); fixture dumped from the tag worktree, `dshVersion 0.2.3-alpha.1` |
 
 Verdict (feasible, ≈1–2 days) and §4 condition (a) unchanged: implementation still means one shared
 role policy feeding the boot-graph filter, the `graphFor` wrapper and the wire allow-list. The
@@ -313,7 +315,7 @@ dsh-login 0.3.20 stays current. The 11-22 table therefore carries over unchanged
 |---|---|
 | Page gate is a per-request transform | `webserver/index-inject` still emits `(table, peer)` and the `__DSH_BOOT__` row stays the mutable splice point; since alpha.1 core owns an exact `/` route, so 0.3.20 additionally claims GET/HEAD `/` on `webserver/request` (see `docs/adapt-dsh-0.2.3-alpha.2.md`) — the gate itself is unchanged |
 | No upstream role model to reuse | `PrincipalMap` still declares **owner only** (`packages/typert/protocol/src/types.ts:455-458`); narrow grep for `multi.?user|multiuser|role.?based|\bRBAC\b` over `packages apps` = **2 informational hits** (`packages/api/remote-access/README.md:2` and the NSIS `initMultiUser` macro). No account store, login, role field or identity UI |
-| Wire classifier is bucketed | 146 / 117 / 1 of **264** (`src/api-filter.ts`, fixture `dshVersion 0.2.3-alpha.2`, pinned by `tests/wire-surface.spec.ts`) |
+| Wire classifier is bucketed | 146 / 117 / 1 of **264** (`src/lib/api-filter.ts`, fixture `dshVersion 0.2.3-alpha.2`, pinned by `tests/wire-surface.spec.ts`) |
 
 Verdict (feasible in-plugin, ≈1–2 days) and §4 condition (a) unchanged: every dsh-login user
 still arrives as an owner Peer, and upstream RBAC still authorizes non-owner Peers only.
@@ -330,7 +332,7 @@ carries over unchanged:
 |---|---|
 | Page gate is a per-request transform | `webserver/index-inject` still emits `(table, peer)` and the `__DSH_BOOT__` row stays the mutable splice point; the core exact `/` route still means 0.3.20 claims GET/HEAD `/` on `webserver/request` — the gate itself is unchanged |
 | No upstream role model to reuse | `PrincipalMap` still declares **owner only** (`packages/typert/protocol/src/types.ts:455-458`); narrow grep for `multi.?user|multiuser|role.?based|\bRBAC\b` over `packages apps` = **2 informational hits** (`packages/api/remote-access/README.md:2` and the NSIS `initMultiUser` macro). No account store, login, role field or identity UI |
-| Wire classifier is bucketed | 146 / 117 / 1 of **264** (`src/api-filter.ts`, fixture `dshVersion 0.2.3-alpha.2`, pinned by `tests/wire-surface.spec.ts`) |
+| Wire classifier is bucketed | 146 / 117 / 1 of **264** (`src/lib/api-filter.ts`, fixture `dshVersion 0.2.3-alpha.2`, pinned by `tests/wire-surface.spec.ts`) |
 
 Verdict (feasible in-plugin, ≈1–2 days) and §4 condition (a) unchanged: no upstream movement,
 so the three-lever design (boot-graph filter + `clientModules.graphFor` wrapper + wire allow-list)
@@ -347,7 +349,7 @@ The 11-22 table carries over unchanged:
 |---|---|
 | Page gate is a per-request transform | `webserver/index-inject` still emits `(table, peer)` and the `__DSH_BOOT__` row stays the mutable splice point; the core exact `/` route still means 0.3.20 claims GET/HEAD `/` on `webserver/request` — and with the harness checkout now ON the alpha.2 tag this hook is verified **live**, not only by tests: `/` → 302 `/login`, `/login` 200, anonymous `/api/auth/capabilities` 401 on 127.0.0.1:3080 |
 | No upstream role model to reuse | `PrincipalMap` still declares **owner only** (`packages/typert/protocol/src/types.ts:455`); narrow grep for `multi.?user\|multiuser\|role.?based\|\bRBAC\b` over `packages apps` = **2 informational hits** (`packages/api/remote-access/README.md:2` and the NSIS `initMultiUser` macro). No account store, login, role field or identity UI |
-| Wire classifier is bucketed | 146 / 117 / 1 of **264** (`src/api-filter.ts`, fixture `dshVersion 0.2.3-alpha.2`, pinned by `tests/wire-surface.spec.ts`); the live `enumerateWireSurface('E:/code/deepseek-harness')` cross-check now runs against the alpha.2 checkout and stays **264 == 264**, `added []` `removed []` |
+| Wire classifier is bucketed | 146 / 117 / 1 of **264** (`src/lib/api-filter.ts`, fixture `dshVersion 0.2.3-alpha.2`, pinned by `tests/wire-surface.spec.ts`); the live `enumerateWireSurface('E:/code/deepseek-harness')` cross-check now runs against the alpha.2 checkout and stays **264 == 264**, `added []` `removed []` |
 
 Verdict (feasible in-plugin, ≈1–2 days) and §4 condition (a) unchanged: every dsh-login user still
 arrives as an owner Peer (upstream RBAC authorizes non-owner Peers only), so the implementation
@@ -366,7 +368,7 @@ client-module change since the gate shipped:
 |---|---|
 | Page gate is a per-request transform | `webserver/index-inject` still emits `(table, peer)` and `webserver.renderIndex(html, peer)` is still the wrapper dsh-login uses; the `__DSH_BOOT__` global row is unchanged. Live alpha.3 boot (npm runtime, port 52136): `/` → **302** `/login`, `/login` **200**, anonymous `/api/auth/capabilities` **401**; `applyUiGate` on the real alpha.3 alice page preserves `rev`/`release`/88 entries/3 batches, and removing a synthetic `@linxin666` id from the graph hides it while core + login entries survive |
 | No upstream role model to reuse | `PrincipalMap` still declares **owner only** (`packages/typert/protocol/src/types.ts:455`); same narrow grep over `packages apps` = **2 informational hits** (`packages/api/remote-access/README.md:2`, NSIS `initMultiUser`). The only production augmentation is Liveshare `share-viewer` (`packages/experimental/liveshare/src/host/viewer-principal.ts:17`). The `remoteAccess` seam (`registerPolicy`/`decide`/`snapshotFor`, owner bypass, `__DSH_REMOTE_ACCESS__` snapshot) is **unchanged**: `git diff alpha.2..alpha.3 -- packages/api/gateway packages/api/remote-access` = 11 files / **+52 −14**, refactor + tests |
-| Wire classifier is bucketed | **149 / 149 / 1 of 299** (`src/api-filter.ts`, fixture `dshVersion 0.2.3-alpha.3`); live `enumerateWireSurface('E:/code/deepseek-harness-wt-023a1')` = **299 == 299**, `added []` `removed []`. New namespaces: `officePreview` 16 + `readAloud` 5 + `connectors` 4 + `frameForwarding` 2 + `liveshareShares.reconnect` 1 admin, `forgePanel` 6 split, `subagents.selectModelByUser` 1 user |
+| Wire classifier is bucketed | **149 / 149 / 1 of 299** (`src/lib/api-filter.ts`, fixture `dshVersion 0.2.3-alpha.3`); live `enumerateWireSurface('E:/code/deepseek-harness-wt-023a1')` = **299 == 299**, `added []` `removed []`. New namespaces: `officePreview` 16 + `readAloud` 5 + `connectors` 4 + `frameForwarding` 2 + `liveshareShares.reconnect` 1 admin, `forgePanel` 6 split, `subagents.selectModelByUser` 1 user |
 
 New risk checked: alpha.3 loads `ui-slots` / `ui-primitives` / `ui-dockkit` as **immediately
 dynamic client plugins** (`#9451`), so the served graph can now carry immediate bundles beyond
@@ -391,7 +393,7 @@ The 11-30 table carries over unchanged:
 |---|---|
 | Page gate is a per-request transform | `webserver/index-inject` still emits `(table, peer)` and `webserver.renderIndex(html, peer)` is still the wrapper dsh-login uses; the `__DSH_BOOT__` global row is unchanged. The live 11-30 alpha.3 boot proved `/` → **302 `/login`**, `/login` **200**, anonymous `/api` **401**, and that `applyUiGate` preserves `rev`/`release`/88 entries/3 batches while hiding a synthetic admin bundle id. The running 0.2.3-alpha.2 dev tree at **127.0.0.1:3080** (this scheduler session's GUI) confirms the same wall live today: `/` 302, `/login` 200, anonymous `/api/auth/capabilities` 401. |
 | No upstream role model to reuse | `PrincipalMap` still declares **owner only** (`packages/typert/protocol/src/types.ts:455`, entry at `:457`); narrow grep `multi.?user\|multiuser\|role.?based\|\bRBAC\b` over `packages apps` = **2 informational hits** (`packages/api/remote-access/README.md:2`, NSIS `initMultiUser` at `apps/desktop/scripts/windows-directory-installer.mjs:109`). The only production augmentation is LiveShare `share-viewer` (`packages/experimental/liveshare/src/host/viewer-principal.ts:19`). No account store, login, role field or identity UI. |
-| Wire classifier is bucketed | **149 / 149 / 1 of 299** (`src/api-filter.ts`, fixture `dshVersion 0.2.3-alpha.3`); re-dump from worktree `E:\code\deepseek-harness-wt-023a1` = **299 == 299**, fixture byte-identical (`added []` / `removed []`), pinned by `tests/wire-surface.spec.ts`. |
+| Wire classifier is bucketed | **149 / 149 / 1 of 299** (`src/lib/api-filter.ts`, fixture `dshVersion 0.2.3-alpha.3`); re-dump from worktree `E:\code\deepseek-harness-wt-023a1` = **299 == 299**, fixture byte-identical (`added []` / `removed []`), pinned by `tests/wire-surface.spec.ts`. |
 
 Verdict unchanged (§4 condition (a) still unmet): feasible in-plugin, ≈1–2 days, presentation-only,
 with the `/api` allow-list as the real boundary. The alpha.3 release did not change the conclusion:
@@ -409,7 +411,7 @@ The 11-30 table carries over unchanged:
 |---|---|
 | Page gate is a per-request transform | `webserver/index-inject` still emits `(table, peer)` and `webserver.renderIndex(html, peer)` is still the wrapper dsh-login uses; the `__DSH_BOOT__` global row is unchanged. The 11-30 live alpha.3 boot proved `/` → **302 `/login`**, `/login` **200**, anonymous `/api` **401**, and that `applyUiGate` preserves `rev`/`release`/88 entries/3 batches while hiding a synthetic admin bundle id. Today's running 0.2.3-alpha.2 dev tree at **127.0.0.1:3080** confirms the same wall live: `/` 302, `/login` 200, anonymous `/api/auth/capabilities` and `/api/auth/me` 401. |
 | No upstream role model to reuse | `PrincipalMap` still declares **owner only** (`packages/typert/protocol/src/types.ts:455`, entry at `:457`); narrow grep `multi.?user\|multiuser\|role.?based\|\bRBAC\b` over `packages apps` = **2 informational hits** (`packages/api/remote-access/README.md:2`, NSIS `initMultiUser` at `apps/desktop/scripts/windows-directory-installer.mjs:109`). The only production augmentation is LiveShare `share-viewer` (`packages/experimental/liveshare/src/host/viewer-principal.ts:19`). No account store, login, role field or identity UI. |
-| Wire classifier is bucketed | **149 / 149 / 1 of 299** (`src/api-filter.ts`, fixture `dshVersion 0.2.3-alpha.3`); re-dump from worktree `E:\code\deepseek-harness-wt-023a1` = **299 == 299**, fixture byte-identical (`added []` / `removed []`), pinned by `tests/wire-surface.spec.ts`. |
+| Wire classifier is bucketed | **149 / 149 / 1 of 299** (`src/lib/api-filter.ts`, fixture `dshVersion 0.2.3-alpha.3`); re-dump from worktree `E:\code\deepseek-harness-wt-023a1` = **299 == 299**, fixture byte-identical (`added []` / `removed []`), pinned by `tests/wire-surface.spec.ts`. |
 
 Verdict unchanged (§4 condition (a) still unmet): feasible in-plugin, ≈1–2 days, presentation-only,
 with the `/api` allow-list as the real boundary. No release and no upstream change since 12-01, so the
@@ -427,7 +429,7 @@ and its `master` == `origin/master` == `c8aedae`. The 11-30 table carries over u
 |---|---|
 | Page gate is a per-request transform | `webserver/index-inject` still emits `(table, peer)` and `webserver.renderIndex(html, peer)` is still the wrapper dsh-login uses; the `__DSH_BOOT__` global row is unchanged. The 11-30 live alpha.3 boot proved `/` → **302 `/login`**, `/login` **200**, anonymous `/api` **401**, and that `applyUiGate` preserves `rev`/`release`/88 entries/3 batches while hiding a synthetic admin bundle id. Today's running 0.2.3-alpha.2 dev tree at **127.0.0.1:3080** (PID 4284) confirms the same wall live: `/` 302, `/login` 200, anonymous `/api/auth/capabilities` and `/api/auth/me` 401. |
 | No upstream role model to reuse | `PrincipalMap` still declares **owner only** (`packages/typert/protocol/src/types.ts:455`, entry at `:457`); narrow grep `multi.?user\|multiuser\|role.?based\|\bRBAC\b` (case-insensitive) over `packages apps` = **2 informational hits** (`packages/api/remote-access/README.md:2`, NSIS `initMultiUser` at `apps/desktop/scripts/windows-directory-installer.mjs:109`). The only production augmentation is LiveShare `share-viewer` (`packages/experimental/liveshare/src/host/viewer-principal.ts:19`). No account store, login, role field or identity UI. |
-| Wire classifier is bucketed | **149 / 149 / 1 of 299** (`src/api-filter.ts`, fixture `dshVersion 0.2.3-alpha.3`); re-dump from worktree `E:\code\deepseek-harness-wt-023a1` = **299 == 299**, fixture byte-identical (SHA-256 `32A636D4…B9659DD`, `added []` / `removed []`), pinned by `tests/wire-surface.spec.ts:74-75,83`. |
+| Wire classifier is bucketed | **149 / 149 / 1 of 299** (`src/lib/api-filter.ts`, fixture `dshVersion 0.2.3-alpha.3`); re-dump from worktree `E:\code\deepseek-harness-wt-023a1` = **299 == 299**, fixture byte-identical (SHA-256 `32A636D4…B9659DD`, `added []` / `removed []`), pinned by `tests/wire-surface.spec.ts:74-75,83`. |
 
 Verdict unchanged (§4 condition (a) still unmet): feasible in-plugin, ≈1–2 days, presentation-only,
 with the `/api` allow-list as the real boundary. No release and no upstream change since 12-02, so the
@@ -449,9 +451,142 @@ table carries over unchanged:
 |---|---|
 | Page gate is a per-request transform | `webserver/index-inject` still emits `(table, peer)` and `webserver.renderIndex(html, peer)` is still the wrapper dsh-login uses; the `__DSH_BOOT__` global row is unchanged. The running dev GUI at **127.0.0.1:3080** (DSH 0.2.3-alpha.2 tree) still proves the wall live: `/` → **302**, `/login` **200**, anonymous `/api/auth/capabilities` and `/api/auth/me` **401**. |
 | No upstream role model to reuse | `PrincipalMap` still declares **owner only** (`packages/typert/protocol/src/types.ts:455`, entry at `:457`); narrow grep `multi.?user\|multiuser\|role.?based\|\bRBAC\b` (case-insensitive) over `packages apps` = **2 informational hits** (`packages/api/remote-access/README.md:2`, NSIS `initMultiUser` at `apps/desktop/scripts/windows-directory-installer.mjs:109`). The only production augmentation is LiveShare `share-viewer` (`packages/experimental/liveshare/src/host/viewer-principal.ts:19`). |
-| Wire classifier is bucketed | **149 / 149 / 1 of 299** (`src/api-filter.ts`, fixture `dshVersion 0.2.3-alpha.3`), pinned against the alpha.3 worktree `E:\code\deepseek-harness-wt-023a1` by `tests/wire-surface.spec.ts` (green in today's 25/325 run; no method added or removed by 0.3.22). |
+| Wire classifier is bucketed | **149 / 149 / 1 of 299** (`src/lib/api-filter.ts`, fixture `dshVersion 0.2.3-alpha.3`), pinned against the alpha.3 worktree `E:\code\deepseek-harness-wt-023a1` by `tests/wire-surface.spec.ts` (green in today's 25/325 run; no method added or removed by 0.3.22). |
 
 Verdict unchanged (§4 condition (a) still unmet): feasible in-plugin, ≈1–2 days, presentation-only,
 with the `/api` allow-list as the real boundary. 0.3.22 hardens that boundary (owned-session check on
 one raw upload route) without changing the role model, so the conclusion stands: every dsh-login user
 still arrives as an **owner Peer**, and upstream RBAC still authorizes non-owner Peers only.
+
+### 2026-12-05 — re-checked at DSH 0.2.3-alpha.3 (no newer release; fifth watch after the 11-30 adaptation)
+
+No release after alpha.3: tag `dsh-v0.2.3-alpha.3` → `841f76d3c5` is still the `origin/master` tip
+(0 commits past the tag, `git ls-remote` authoritative; the remote tag list ends at alpha.3), npm
+`alpha` = 0.2.3-alpha.3 (`latest`/`next` = 0.2.2-rc.5), GitHub's newest release = alpha.3. dsh-login
+**0.3.22** stays current and its `master` == `origin/master` == `b11d6b9`. The 11-30 table carries
+over unchanged:
+
+| Claim in §2 | Re-verified evidence at the alpha.3 tag (`841f76d3c5`) |
+|---|---|
+| Page gate is a per-request transform | `webserver/index-inject` still emits `(table, peer)` and `webserver.renderIndex(html, peer)` is still the wrapper dsh-login uses; the `__DSH_BOOT__` global row is unchanged. The running dev GUI at **127.0.0.1:3080** (PID 4284, DSH 0.2.3-alpha.2 tree) still proves the wall live: `/` → **302 `/login`**, `/login` **200**, anonymous `/api/auth/capabilities` and `/api/auth/me` **401**. |
+| No upstream role model to reuse | `PrincipalMap` still declares **owner only** (`packages/typert/protocol/src/types.ts:455`, entry at `:457`); narrow grep `multi.?user\|multiuser\|role.?based\|\bRBAC\b` (case-insensitive) over `packages apps` = **2 informational hits** (`packages/api/remote-access/README.md:2`, NSIS `initMultiUser` at `apps/desktop/scripts/windows-directory-installer.mjs:109`). The only production augmentation is LiveShare `share-viewer` (`packages/experimental/liveshare/src/host/viewer-principal.ts:19`). No account store, login, role field or identity UI. |
+| Wire classifier is bucketed | **149 / 149 / 1 of 299** (`src/lib/api-filter.ts`, fixture `dshVersion 0.2.3-alpha.3`); re-dump from worktree `E:\code\deepseek-harness-wt-023a1` = **299 == 299**, fixture byte-identical (SHA-256 `32A636D4…B9659DD`, `added []` / `removed []`), pinned by `tests/wire-surface.spec.ts:74-75,83` and green in today's 25/325 run. |
+
+Verdict unchanged (§4 condition (a) still unmet): feasible in-plugin, ≈1–2 days, presentation-only,
+with the `/api` allow-list as the real boundary. The gate that ships today is already role-based at
+**package granularity** for the two roles dsh-login owns (`admin` / ordinary — `uiRoleGate` filters
+the served `__DSH_BOOT__` graph per request); generalising it to arbitrary named roles is the §2
+work (role field, per-role plugin/wire policy, role editor, one shared `rolePolicy.ts`), still
+additive and still presentation-only. Every dsh-login user remains an **owner Peer**, and upstream
+RBAC still authorizes non-owner Peers only.
+
+### 2026-12-07 — re-checked at DSH 0.2.3-alpha.4 (feature release; adapted as dsh-login 0.3.23)
+
+DSH moved: tag `dsh-v0.2.3-alpha.4` → `da0d9842537f4ce472691d53ad9467eaa5a0b0a8` (737 commits after
+alpha.3), npm `alpha` = 0.2.3-alpha.4 (`latest`/`next` = 0.2.2-rc.5). dsh-login 0.3.23 re-cut the
+wire to **151 / 164 / 1 of 316**. The §2 table holds:
+
+| Claim in §2 | Re-verified evidence at the alpha.4 tag (`da0d984253`) |
+|---|---|
+| Page gate is a per-request transform | `packages/host/webserver` and `frontend-static` change by package version only; `webserver/index-inject` still emits `(table, peer)` and `webserver.renderIndex(html, peer)` is unchanged. Live npm alpha.4 boot at **127.0.0.1:52137**: `/` → **302 `/login`**, `/login` **200**, anonymous `/api/auth/capabilities` and `/api/auth/me` **401**; login entry served `immediately`, bundle **200** (51,909 bytes). |
+| No upstream role model to reuse | `PrincipalMap` still declares **owner only** (`packages/typert/protocol/src/types.ts:457`); narrow grep over `packages apps` = **2 informational hits** (remote-access README, NSIS `initMultiUser`). No account store, login, role field or identity UI. alpha.4's new `desktopFiles`, `imConnector` and `sessionAutoResume` surfaces are all host-wide and are admin-only behind dsh-login. |
+| Wire classifier is bucketed | **151 / 164 / 1 of 316** (`src/lib/api-filter.ts`, fixture `dshVersion 0.2.3-alpha.4`); live npm alpha.4 capabilities: owner **315 / 58 / 17**, alice **151 / 34 / 1**, owner − alice = exactly **164**. |
+
+Live gate check on the alpha.4 graph: **91 entries / 3 batches**, rev `cc17289bc1ac`, release
+`0.2.3-alpha.4`; `@islibaodong/dsh-login/client.js` still injects immediately; a synthetic
+`@linxin666/dsh-client-ui-plugin-manager` added to entries + batch 0 is removed by
+`filterBootGraph` while 91/3 and the login/settings entries survive, and `applyUiGate(html)`
+re-parses to the same graph.
+
+Verdict unchanged (§4 condition (a) still unmet): feasible in-plugin, ≈1–2 days, presentation-only,
+with the `/api` allow-list as the real boundary. Every dsh-login user is still an **owner Peer**,
+and upstream RBAC still authorizes non-owner Peers only.
+
+### 2026-12-08 — daily watch at DSH 0.2.3-alpha.4 (no newer release)
+
+No release after alpha.4: `origin/master` is still `da0d984253` (the `dsh-v0.2.3-alpha.4` tag, 0
+commits past), npm `alpha` = 0.2.3-alpha.4 (`latest`/`next` = 0.2.2-rc.5), and GitHub's newest release
+is alpha.4. dsh-login **0.3.23** stays current (`master` == `origin/master` == `c1e8ff2`). The
+2026-12-07 table carries over unchanged; today's re-checks: wire re-dump **316 == 316** (fixture
+byte-identical, buckets **151 / 164 / 1**), `PrincipalMap` still **owner only**
+(`packages/typert/protocol/src/types.ts:455`, entry at `:457`), the same **2 informational
+multi-user/RBAC hits** in `packages apps`, and the full suite **25 files / 325 tests green**.
+
+Verdict unchanged (§4 condition (a) still unmet): the binary whole-UI gate ships today; arbitrary
+named roles remain the §2 work (≈1–2 days, presentation-only, `/api` allow-list is the real
+boundary), and every dsh-login user is still an **owner Peer**.
+
+### 2026-12-12 — re-checked at DSH 0.3.0-alpha.1 (feature wave; adapted as dsh-login 0.3.25)
+
+DSH moved: tag `dsh-v0.3.0-alpha.1` → `741a7ae1a55f760398cf93ae3fd9dbd97cb07e90` (3,010 files after
+alpha.4), npm `alpha` = 0.3.0-alpha.1 (`latest`/`next` = 0.2.2-rc.5). dsh-login 0.3.25 re-cut the
+wire to **161 / 179 / 1 of 341**. The §2 table holds:
+
+| Claim in §2 | Re-verified evidence at the alpha.1 tag (`741a7ae1`) |
+|---|---|
+| Page gate is a per-request transform | `host/webserver`, `host/frontend-static`, `client/ui-settings`, `client/locale` and `typert/*` are byte-identical apart from version fields, so the index transform seam did not move. Live npm alpha.1 boot from the packed tarball at **127.0.0.1:3999**: `/` → **302 `/login`**, `/login` **200**, anonymous `GET /api/auth/me` + `GET /api/auth/capabilities` **401**; login bundle **200** (50,475 B), login entry served `immediately`. |
+| No upstream role model to reuse | `PrincipalMap` still declares **owner only** (`packages/typert/protocol/src/types.ts:455-461`); a full re-grep of the tag yields **one** `multi.?user` hit (the NSIS `initMultiUser` macro, `apps/desktop/scripts/windows-directory-installer.mjs:109`) and **13** `role.?based\|rbac\|principal.*role` documentation hits describing the same non-owner resource policy. What is new: LiveShare ships a production non-owner kind by declaration merging (`packages/experimental/liveshare/src/host/viewer-principal.ts:17-19`) plus `remoteAccess.registerPolicy('share-viewer', …)` (`packages/experimental/liveshare/src/host/share-host.ts:344`), and `device-hub` models **devices** (`LogoutMode = 'none' \| 'revoke'`), not people. |
+| Wire classifier is bucketed | **161 / 179 / 1 of 341** (`src/lib/api-filter.ts`, fixture `dshVersion 0.3.0-alpha.1`); live npm alpha.1 capabilities: owner **340 / 62 / 17**, alice **161 / 37 / 1**, owner − alice = exactly **179**. |
+
+Live gate check on the alpha.1 graph: **94 entries / 3 batches** for both the owner and the ordinary
+account (the graph is the same for every role today), login entry injects `immediately`, bundle 200;
+an alice call to a wire method the wall does not allow (`POST /api/pluginManager/…`) is answered
+**403**. The new namespaces are bucketed as in the compatibility doc (`rewind`, `execHostOption` and
+the deviceHub self-service half as user; `appCast`, `cuaAccess`'s per-`sessionId` app reads,
+`liveshareShares`, `forgePanel` host credentials and `connectors` import as admin).
+
+Verdict unchanged (§4 condition (a) still unmet): feasible in-plugin, ≈1–2 days, presentation-only,
+with the `/api` allow-list as the real boundary. Every dsh-login user is still an **owner Peer**;
+upstream's non-owner machinery (share-viewer) authorizes a kind it mints itself, not a third party's
+accounts.
+
+### 2026-12-11 — daily watch at DSH 0.2.3-alpha.4 (no newer release)
+
+No release after alpha.4: `origin/master` is still `da0d984253` (the `dsh-v0.2.3-alpha.4` tag, 0
+commits past), 47 remote tags with none newer, npm `alpha` = 0.2.3-alpha.4 (`latest`/`next` =
+0.2.2-rc.5), and GitHub's newest release is alpha.4. dsh-login **0.3.24** stays current (`master`
+== `origin/master` == `069786c`, tag `v0.3.24` → `861f09f`). The 2026-12-07 table carries over
+unchanged; today's re-checks: wire re-dump **316 == 316** (fixture byte-identical, buckets
+**151 / 164 / 1**), `PrincipalMap` still **owner only**
+(`packages/typert/protocol/src/types.ts:455-458`), the same **2 informational multi-user/RBAC hits**
+in `packages apps` (`packages/api/remote-access/README.md:2` and the NSIS `initMultiUser` macro at
+`apps/desktop/scripts/windows-directory-installer.mjs:109`), and the full suite **25 files / 326
+tests green** (imports 30/30, legacy runner 40, `dist/` byte-clean).
+
+Verdict unchanged (§4 condition (a) still unmet): the binary whole-UI gate ships today; arbitrary
+named roles remain the §2 work (≈1–2 days, presentation-only, `/api` allow-list is the real
+boundary), and every dsh-login user is still an **owner Peer**.
+
+### 2026-12-09 — daily watch at DSH 0.2.3-alpha.4 (no newer release)
+
+No release after alpha.4: `origin/master` is still `da0d984253` (the `dsh-v0.2.3-alpha.4` tag, 0
+commits past), 46 remote tags with none newer, npm `alpha` = 0.2.3-alpha.4 (`latest`/`next` =
+0.2.2-rc.5), and GitHub's newest release is alpha.4. dsh-login **0.3.23** stays current (`master`
+== `origin/master` == `117febc`). The 2026-12-07 table carries over unchanged; today's re-checks:
+wire re-dump **316 == 316** (fixture byte-identical, buckets **151 / 164 / 1**), `PrincipalMap`
+still **owner only** (`packages/typert/protocol/src/types.ts:455`, entry at `:457`), the same
+**2 informational multi-user/RBAC hits** in `packages apps` (`packages/api/remote-access/README.md:2`
+and the NSIS `initMultiUser` macro at
+`apps/desktop/scripts/windows-directory-installer.mjs:109`), and the full suite **25 files / 325
+tests green** (imports 30/30, `dist/` byte-clean).
+
+Verdict unchanged (§4 condition (a) still unmet): the binary whole-UI gate ships today; arbitrary
+named roles remain the §2 work (≈1–2 days, presentation-only, `/api` allow-list is the real
+boundary), and every dsh-login user is still an **owner Peer**.
+
+### 2026-12-10 — daily watch at DSH 0.2.3-alpha.4 (no newer release)
+
+No release after alpha.4: `origin/master` is still `da0d984253` (the `dsh-v0.2.3-alpha.4` tag, 0
+commits past), 47 remote tags with none newer, npm `alpha` = 0.2.3-alpha.4 (`latest`/`next` =
+0.2.2-rc.5), and GitHub's newest release is alpha.4. dsh-login **0.3.24** stays current (`master`
+== `origin/master` == `74753c0`, tag `v0.3.24` → `861f09f`). The 2026-12-07 table carries over
+unchanged; today's re-checks: wire re-dump **316 == 316** (fixture byte-identical, buckets
+**151 / 164 / 1**), `PrincipalMap` still **owner only**
+(`packages/typert/protocol/src/types.ts:455`, entry at `:457`), the same **2 informational
+multi-user/RBAC hits** in `packages apps` (`packages/api/remote-access/README.md:2` and the NSIS
+`initMultiUser` macro at `apps/desktop/scripts/windows-directory-installer.mjs:109`), and the full
+suite **25 files / 326 tests green** (imports 30/30, legacy runner 40, `dist/` byte-clean).
+
+Verdict unchanged (§4 condition (a) still unmet): the binary whole-UI gate ships today; arbitrary
+named roles remain the §2 work (≈1–2 days, presentation-only, `/api` allow-list is the real
+boundary), and every dsh-login user is still an **owner Peer**.

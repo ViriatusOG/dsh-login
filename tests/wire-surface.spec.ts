@@ -12,7 +12,7 @@ import {
   classifyWireMethod,
   isKnownWireMethod,
   isUserAllowed,
-} from '../src/api-filter.ts'
+} from '../src/lib/api-filter.ts'
 import { enumerateWireSurface } from '../scripts/dump-wire-surface.mjs'
 
 /**
@@ -71,8 +71,8 @@ describe('wire surface classification', () => {
   it('keeps the bucket sizes deliberate', () => {
     // A silent shrink here means a user feature was demoted without a test
     // change; a silent growth means the admin boundary moved.
-    expect(USER_ALLOWED.size).toBe(140)
-    expect(ADMIN_ONLY_METHODS.size).toBe(85)
+    expect(USER_ALLOWED.size).toBe(161)
+    expect(ADMIN_ONLY_METHODS.size).toBe(179)
     expect(HOST_INTERNAL_METHODS.size).toBe(1)
   })
 
@@ -80,7 +80,7 @@ describe('wire surface classification', () => {
     const checkout = liveCheckout()
     if (checkout === undefined) {
       // No checkout on this machine: the vendored snapshot is the authority.
-      expect(snapshotMethods.length).toBe(226)
+      expect(snapshotMethods.length).toBe(341)
       return
     }
     const live = enumerateWireSurface(checkout)
@@ -103,9 +103,9 @@ describe('wire surface classification', () => {
     // The three symptoms: choosing a model, adding a workspace directory, and
     // the settings→models provider catalog.
     for (const method of [
-      'session.modelCatalog',
+      'models.catalog',
       'session.selectModel',
-      'session.initializeDefaultModel',
+      'models.catalog',
       'llm.listProviders',
       'llm.listConfigurableProviders',
       'llm.discoverModels',

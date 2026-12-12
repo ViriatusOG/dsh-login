@@ -10,11 +10,11 @@ import Include from '@deepseek-ai/cordis-plugin-include'
 import HttpServer from '@deepseek-ai/dsh-host-webserver'
 import { credentialRef } from '@deepseek-ai/dsh-credentials'
 import { MemoryCredentials } from './memory-credentials.ts'
-import { SessionStore } from '../src/session.ts'
-import { UserStore } from '../src/users.ts'
-import { createChangePasswordHandler, createLoginHandler, createLogoutHandler, createLogoutRedirectHandler, createSetupHandler } from '../src/login-api.ts'
-import { COOKIE_NAME, extractSessionToken } from '../src/auth.ts'
-import { TrustedHosts } from '../src/hosts.ts'
+import { SessionStore } from '../src/state/session.ts'
+import { UserStore } from '../src/state/users.ts'
+import { createChangePasswordHandler, createLoginHandler, createLogoutHandler, createLogoutRedirectHandler, createSetupHandler } from '../src/http/login-api.ts'
+import { COOKIE_NAME, extractSessionToken } from '../src/lib/auth.ts'
+import { TrustedHosts } from '../src/state/hosts.ts'
 
 let root: string | undefined
 let context: Context | undefined
@@ -90,23 +90,24 @@ async function postJsonWithHost(port: number, host: string, path: string, body: 
 /** Register login/logout/setup/admin-free routes exactly like src/index.ts does. */
 async function registerAuthRoutes(ctx: Context, users: UserStore, store: SessionStore, opts?: { hosts?: TrustedHosts; autoTrust?: boolean }): Promise<void> {
   ctx.effect(() => ctx.webServer.register({
-    kind: 'exact', path: '/api/auth/login',
+    kind: 'exact', path: '/api/auth/login', auth: 'anonymous',
     handler: createLoginHandler({ users, store, sessionTtl: 3600, hosts: opts?.hosts, autoTrust: opts?.autoTrust }),
   }), 'login')
   ctx.effect(() => ctx.webServer.register({
-    kind: 'exact', path: '/api/auth/logout',
+    kind: 'exact', path: '/api/auth/logout', auth: 'anonymous',
     handler: createLogoutHandler(store),
   }), 'logout')
   ctx.effect(() => ctx.webServer.register({
-    kind: 'exact', path: '/logout',
+    kind: 'exact', path: '/logout', auth: 'anonymous',
     handler: createLogoutRedirectHandler(store),
   }), 'logout redirect')
   ctx.effect(() => ctx.webServer.register({
-    kind: 'exact', path: '/api/auth/setup',
+    kind: 'exact', path: '/api/auth/setup', auth: 'anonymous',
     handler: createSetupHandler({ users, store, sessionTtl: 3600 }),
   }), 'setup')
   ctx.effect(() => ctx.webServer.register({
     kind: 'exact', path: '/api/auth/change-password',
+    auth: 'anonymous',
     handler: createChangePasswordHandler({ users, store }),
   }), 'change password')
 }
@@ -313,6 +314,33 @@ describe('GET /logout', () => {
     const res = await fetch(`http://127.0.0.1:${String(port)}/logout`, { redirect: 'manual' })
     expect(res.status).toBe(302)
     expect(res.headers.get('location')).toBe('/login')
+  })
+
+  it('refuses a cross-site top-level logout without revoking the session (issue #14)', { timeout: 60_000 }, async () => {
+    const { ctx, port, users } = await bootWithCreds()
+    await users.create('alice', 's3cret', true)
+    const store = new SessionStore(3600)
+    await registerAuthRoutes(ctx, users, store)
+    const loginRes = await postJson(port, '/api/auth/login', { username: 'alice', password: 's3cret' })
+    const token = extractSessionToken(loginRes.headers.get('set-cookie')!.split(';')[0])!
+
+    // SameSite=Lax lets the cookie ride a cross-site top-level GET, so the
+    // convenience logout link must not let another website revoke it. Node's
+    // fetch forbids Sec-* headers, hence a raw http request.
+    const { status, setCookie } = await new Promise<{ status: number; setCookie: string | undefined }>((resolve, reject) => {
+      const req0 = httpRequest({
+        host: '127.0.0.1', port, path: '/logout', method: 'GET',
+        headers: { Cookie: `${COOKIE_NAME}=${token}`, 'Sec-Fetch-Site': 'cross-site' },
+      }, (res) => {
+        res.resume()
+        resolve({ status: res.statusCode ?? 0, setCookie: res.headers['set-cookie']?.[0] })
+      })
+      req0.on('error', reject)
+      req0.end()
+    })
+    expect(status).toBe(403)
+    expect(setCookie).toBeUndefined()
+    expect(store.verify(token)).toBeDefined()
   })
 })
 

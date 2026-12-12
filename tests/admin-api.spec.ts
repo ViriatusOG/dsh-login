@@ -9,13 +9,13 @@ import Include from '@deepseek-ai/cordis-plugin-include'
 import HttpServer from '@deepseek-ai/dsh-host-webserver'
 import { credentialRef } from '@deepseek-ai/dsh-credentials'
 import { MemoryCredentials } from './memory-credentials.ts'
-import { SessionStore } from '../src/session.ts'
-import { UserStore } from '../src/users.ts'
-import { createLoginHandler } from '../src/login-api.ts'
-import { createAdminRoutes } from '../src/admin-api.ts'
-import { TrustedHosts } from '../src/hosts.ts'
-import { DefaultWorkspaceSetting } from '../src/workspace-setting.ts'
-import { BooleanSetting } from '../src/boolean-setting.ts'
+import { SessionStore } from '../src/state/session.ts'
+import { UserStore } from '../src/state/users.ts'
+import { createLoginHandler } from '../src/http/login-api.ts'
+import { createAdminRoutes } from '../src/http/admin-api.ts'
+import { TrustedHosts } from '../src/state/hosts.ts'
+import { DefaultWorkspaceSetting } from '../src/state/workspace-setting.ts'
+import { BooleanSetting } from '../src/lib/boolean-setting.ts'
 import { WorkspaceRootSetting } from '../src/workspace-root-setting.ts'
 import { AdminViewSettings } from '../src/admin-view.ts'
 
@@ -86,11 +86,11 @@ async function boot(seed?: { rootPassword?: string; compat?: { onApply?: (enable
 
 function ctx_routes(ctx: Context, users: UserStore, store: SessionStore, hosts?: TrustedHosts, setting?: DefaultWorkspaceSetting, compatSetting?: BooleanSetting, onRemoteWebUiApply?: (enabled: boolean) => Promise<string>, workspaceRootSetting?: WorkspaceRootSetting, adminViewSettings?: AdminViewSettings, sidebarSetting?: BooleanSetting): void {
   ctx.effect(() => ctx.webServer.register({
-    kind: 'exact', path: '/api/auth/login',
+    kind: 'exact', path: '/api/auth/login', auth: 'anonymous',
     handler: createLoginHandler({ users, store, sessionTtl: 3600 }),
   }), 'login')
   for (const route of createAdminRoutes({ users, store, hosts, defaultWorkspaceSetting: setting, workspaceRootSetting, remoteWebUiSetting: compatSetting, sidebarSetting, adminViewSettings, onRemoteWebUiApply })) {
-    ctx.effect(() => ctx.webServer.register(route), `admin: ${route.path}`)
+    ctx.effect(() => ctx.webServer.register({ ...route, auth: 'anonymous' }), `admin: ${route.path}`)
   }
 }
 

@@ -1,3 +1,332 @@
+## 2026-12-11 (scheduled watch) — no new DSH release after 0.2.3-alpha.4; 0.3.24 stays current; wire 316 and 25/326 re-verified; no adaptation, no publish
+
+- Trigger: scheduled `0 12 * * *` Asia/Shanghai watch (ran `2026-12-11T04:00:00.000Z` / `12:00:00 +0800`).
+- Detection (git, npm, GitHub — all unchanged since the 12-05 alpha.4 release):
+  - Git: `git ls-remote origin refs/heads/master` = **`da0d984253`** — still the alpha.4 tag commit,
+    **0 commits past the tag**; 47 remote tag refs, the newest is **`dsh-v0.2.3-alpha.4`** → no
+    `v0.2.4-*` / `v0.3-*` / alpha.5 tag. Local checkout is `git describe --exact-match`
+    **`dsh-v0.2.3-alpha.4`** (`package.json` 0.2.3-alpha.4); its worktree still carries the
+    pre-existing `M CLAUDE.md` / `?? bz.md`, untouched by this run.
+  - npm: `@deepseek-ai/dsh` `alpha` = **0.2.3-alpha.4**; `latest` = `next` = **0.2.2-rc.5**; the
+    published version list ends at alpha.4 (confirmed against both the configured npmmirror and
+    `registry.npmjs.org`). `@islibaodong/dsh-login` `latest` = **0.3.24**
+    (`2026-12-09T07:27:27Z`, shasum `3c4bc438…`); no newer plugin version.
+  - GitHub releases API: newest **`dsh-v0.2.3-alpha.4`** (prerelease, published `2026-12-05T14:16:33Z`).
+  - dsh-login repo: local `master` == `origin/master` == **`069786c`** (the 12-10 docs commit), tree
+    clean; tag **`v0.3.24`** → `861f09f`.
+- **Local runtime**: the GUI at **127.0.0.1:3080** still serves **core auth, not this plugin**: `/` →
+  **401**, `/login` → **404**, anonymous `GET /api/auth/capabilities` → **401**; the `web` profile
+  lists `@islibaodong/dsh-login` **0.3.22** as a dependency but has **no login bundle/patch row**
+  (the `desktop` profile still pins **0.3.12**). So 3080 is not evidence for the plugin seams — the
+  compatibility evidence below is the suite, the dump and the fixture.
+- Drift radar: `node scripts/dump-wire-surface.mjs --checkout E:\code\deepseek-harness --version
+  0.2.3-alpha.4` → **316 methods**, fixture **byte-identical** (`git status`/`git diff` empty right
+  after the dump; SHA-256 `B3E39F8B…6B61`), so the vendored classification still matches the tag
+  exactly (`added []` / `removed []`). Buckets stay **151 user / 164 admin / 1 host-internal**,
+  pinned by `tests/wire-surface.spec.ts:74-76,83`.
+- Verification: `vitest run` **25 files / 326 tests green**, exit 0, Node **24.22.3**
+  (`D:\NVM\nvm\v24.22.3\node.exe`; the default `node` on PATH is 24.20.0, below the alpha.4 engine
+  floor, so tests must run under 24.22.3), duration 5.76 s; legacy `tests/runner.mjs` **40 passed**;
+  `verify:imports` **30/30 ok**; `npm run build` green and **`dist/` byte-clean** (`git status`
+  empty after the build).
+- Multi-user / RBAC: unchanged at alpha.4 (still the newest tree). Narrow case-insensitive grep
+  `multi.?user|multiuser|role.?based|\bRBAC\b` over `packages apps` = **exactly 2 informational hits**
+  (`packages/api/remote-access/README.md:2` — method-level policy for **non-owner** Peers, and NSIS
+  `initMultiUser` at `apps/desktop/scripts/windows-directory-installer.mjs:109`); `PrincipalMap`
+  still declares **owner only** (`packages/typert/protocol/src/types.ts:455-458`, entry at `:457`).
+  The only production **`share-viewer`** principal is LiveShare's, merged in
+  `packages/experimental/liveshare/src/host/viewer-principal.ts:17-25`. The account/identity
+  packages are **not** local accounts: `packages/identity/anonymous-user-id` is telemetry-only,
+  `packages/account/deepseek-auth` is the single process-wide DeepSeek Platform grant, and
+  `packages/client/remote-connection` is **"QR login, private login links, owner-approved browser
+  pairing"** — one owner, not multi-account. No account store, login, role field or identity UI.
+  Whole-UI role gating stays **feasible in-plugin and already shipped** as the binary `uiRoleGate`
+  (package-granularity deny-list on the served `__DSH_BOOT__` graph; presentation-only, the `/api`
+  allow-list is the real boundary). Arbitrary named roles still need the five items in
+  `docs/role-based-ui-gating.md` §2 (≈1–2 days); upstream still mints no non-owner principal beyond
+  LiveShare `share-viewer`.
+- README / README.zh.md verified current (**0.3.24 / alpha.4 / 25 files 326 tests / wire 316 /
+  151-164-1**) — no edit. `docs/role-based-ui-gating.md` gets the 2026-12-11 re-check entry and a
+  refreshed header date.
+- **Conclusion: no new DSH version after 0.2.3-alpha.4 (0.3.24 shipped on 12-09) → no adaptation, no
+  version bump, no npm publish (`.env` token untouched). Docs-only commit.**
+
+## 2026-12-10 (scheduled watch) — no new DSH release after 0.2.3-alpha.4; 0.3.24 stays current; wire 316 and 25/326 re-verified; no adaptation, no publish
+
+- Trigger: scheduled `0 12 * * *` Asia/Shanghai watch (ran `2026-12-10T04:00:00.005Z` / `12:00:00 +0800`).
+- Detection (git, npm, GitHub — all unchanged since the 12-05 alpha.4 release):
+  - Git: `git ls-remote origin refs/heads/master` = **`da0d984253`** — still the alpha.4 tag commit,
+    **0 commits past the tag**; 47 remote tag refs, the newest is **`dsh-v0.2.3-alpha.4`** → no
+    `v0.2.4-*` / `v0.3-*` / alpha.5 tag. Local checkout is `git describe --exact-match`
+    **`dsh-v0.2.3-alpha.4`** (`package.json` 0.2.3-alpha.4); its worktree still carries the
+    pre-existing `M CLAUDE.md` / `?? bz.md`, untouched by this run.
+  - npm: `@deepseek-ai/dsh` `alpha` = **0.2.3-alpha.4**; `latest` = `next` = **0.2.2-rc.5**; the
+    published version list ends at alpha.4. `@islibaodong/dsh-login` `latest` = **0.3.24**
+    (`2026-12-09T07:27:27Z`, shasum `3c4bc438…`; the 0.3.24 release landed after yesterday's watch,
+    which had recorded 0.3.23).
+  - GitHub releases API: newest **`dsh-v0.2.3-alpha.4`** (prerelease, published `2026-12-05T14:16:33Z`).
+  - dsh-login repo: local `master` == `origin/master` == **`74753c0`** (the 12-09 docs commit), tree
+    clean; tag **`v0.3.24`** → `861f09f`.
+- **Local runtime**: the dev GUI at **127.0.0.1:3080** is still PID **29672**, `node --import tsx/esm
+  apps/cli/src/bin.ts web` from this checkout (DSH 0.2.3-alpha.4 tree). It serves **core auth, not this
+  plugin**: `/` → **401**, `/login` → **404**, anonymous `GET /api/auth/capabilities` → **401**; the
+  `web` profile lists `@islibaodong/dsh-login` **0.3.22** as a dependency but has **no login
+  bundle/patch row** (the `desktop` profile still pins **0.3.12**). So 3080 is not evidence for the
+  plugin seams — the compatibility evidence below is the suite, the dump and the fixture.
+- Drift radar: `node scripts/dump-wire-surface.mjs --checkout E:\code\deepseek-harness --version
+  0.2.3-alpha.4` → **316 methods**, fixture **byte-identical** (`git diff` empty right after the dump;
+  SHA-256 `B3E39F8B…6B61`), so the vendored classification still matches the tag exactly
+  (`added []` / `removed []`). Buckets stay **151 user / 164 admin / 1 host-internal**, pinned by
+  `tests/wire-surface.spec.ts:74-76,83`.
+- Verification: `vitest run` **25 files / 326 tests green**, exit 0, Node **24.22.3**
+  (`D:\NVM\nvm\v24.22.3`), started 2026-12-10 12:02:27 +0800 (6.73 s); legacy `tests/runner.mjs`
+  **40 passed**; `verify:imports` **30/30 ok**; `npm run build` green and **`dist/` byte-clean**
+  (`git status` empty after the build).
+- Multi-user / RBAC: unchanged at alpha.4 (still the newest tree). Narrow case-insensitive grep
+  `multi.?user|multiuser|role.?based|\bRBAC\b` over `packages apps` = **exactly 2 informational hits**
+  (`packages/api/remote-access/README.md:2` — method-level policy for **non-owner** Peers, and NSIS
+  `initMultiUser` at `apps/desktop/scripts/windows-directory-installer.mjs:109`); `PrincipalMap` still
+  declares **owner only** (`packages/typert/protocol/src/types.ts:455`, entry at `:457`). The
+  account/identity packages are **not** local accounts: `packages/identity/anonymous-user-id` is
+  telemetry-only, `packages/account/deepseek-account` + `deepseek-auth` are the single process-wide
+  DeepSeek Platform grant. No account store, login, role field or identity UI. Whole-UI role gating
+  stays **feasible in-plugin and already shipped** as the binary `uiRoleGate` (package-granularity
+  deny-list on the served `__DSH_BOOT__` graph; presentation-only, the `/api` allow-list is the real
+  boundary). Arbitrary named roles still need the five items in `docs/role-based-ui-gating.md` §2
+  (≈1–2 days); upstream still mints no non-owner principal beyond LiveShare `share-viewer`.
+- README / README.zh.md verified current (**0.3.24 / alpha.4 / 25 files 326 tests / wire 316 /
+  151-164-1**) — no edit. `docs/role-based-ui-gating.md` gets the 2026-12-10 re-check entry and a
+  refreshed header date.
+- **Conclusion: no new DSH version after 0.2.3-alpha.4 (adapted as 0.3.23, with 0.3.24 shipped on top
+  on 12-09) → no adaptation, no version bump, no npm publish (`.env` token untouched). Docs-only
+  commit.**
+
+## 0.3.24 (2026-12-09) — 发布 issue #14 修复：window.open 从其他站点打开时丢失登录态（SameSite=Strict → Lax）
+
+**起因**：[issue #14](https://github.com/islibaodong/dsh-login/issues/14)（作者 lmrwork）报告
+`window.open('http://127.0.0.1')` 第一次登录成功，第二次 open 时丢失登录态、需要再次登录；从 GUI
+内部（同源）打开新窗口则正常。报告者的 opener 在另一个站点（`localhost` 页面打开 `127.0.0.1` 的 GUI）。
+
+**核实**（真实 Chrome + puppeteer-core，仓库外合成应用，服务端逐请求记录 `Cookie` 与
+`Sec-Fetch-Site`；登录页保持被动，避免自动登录掩盖结果）：
+
+| opener → 目标 | cookie | 弹窗首个请求 | 结果 |
+|---|---|---|---|
+| 同站 → 同站 | `SameSite=Strict` | `GET /`，`cookie=tok`，`site=same-site` | ✅ 进入应用 |
+| `localhost` → `127.0.0.1`（跨站） | `SameSite=Strict` | `GET /`，`cookie=-`，`site=cross-site` → `GET /login` | ❌ 落到登录页 |
+| `localhost` → `127.0.0.1`（跨站） | `SameSite=Lax` | `GET /`，`cookie=tok`，`site=cross-site` | ✅ 进入应用 |
+
+同站 Strict 正常、跨站 Strict 丢失、跨站 Lax 恢复，与报告逐条吻合。第一次复现脚本的 `/login`
+会自动 POST，弹窗「又登录了一次」看起来像成功——改为被动登录页后才看到首个 `GET /` 无 cookie。
+
+**根因**：`SameSite=Strict` 对 site 不同的请求一律扣下 cookie；`window.open` 从另一个站点打开时，
+弹窗的第一次顶层导航是 cross-site，网关 `extractSessionToken` → `store.verify` 看不到
+`dsh_session`，回 `302 /login`。`Lax` 对安全顶层 GET 放行 cookie，对跨站 POST/子请求仍扣下。
+
+**修复**：
+- `src/lib/auth.ts`：`buildCookieHeader` / `buildClearCookieHeader` 改为 `SameSite=Lax`（注释记录
+  issue #14 的取舍）。
+- `src/http/login-api.ts`：`createLogoutRedirectHandler` 先检查
+  `Sec-Fetch-Site: cross-site` → `403 text/plain` 且**不吊销、不下发清除 cookie**；同源/无该头的
+  旧客户端照常吊销 + 302 `/login`。这是唯一会改状态的 GET，Lax 放行跨站顶层 GET 后由它自己承担
+  登出 CSRF 防护。POST `/api/auth/logout`、`/api` 桥墙、dispatch-seam、WebSocket 升级和所有插件
+  自有席位未动；线面仍 **316**（151 / 164 / 1）。
+
+**安全复核**：跨站 POST（login/setup/logout/管理员写）无 cookie；跨站子资源无 cookie；跨站顶层
+GET 到页面/读接口会带 cookie（页面按已登录渲染，JSON 受 CORS 保护不可读）；跨站顶层 GET
+`/logout` 由新守卫 403。同站兄弟子域的信任边界与 Strict 时代相同。
+
+**测试/验证**：`tests/auth.spec.ts:55-72`、`tests/runner.mjs:147,149` 精确串改 Lax；
+`tests/login-api.spec.ts` 新增「cross-site 顶层 GET `/logout` → 403、无 `Set-Cookie`、会话仍有效」
+（用原生 `node:http`，因为 fetch 禁止 `Sec-*` 头）。全量 **25 files / 326 tests green**（+1），
+`verify:imports` 30/30，`npm run build` 后 `dist/` 干净。发布 commit **`861f09f`**，tag
+**`v0.3.24`**，CI **48251272678** success。npm publish 返回 **PUT 202**（异步处理），
+`2026-12-09T07:27:27Z`（15:27:27 +0800）在官方 registry 生效（`latest` = **0.3.24**，shasum
+`3c4bc4382096245dd108553ceba88c47781805ba`，41 files）；GitHub release
+<https://github.com/islibaodong/dsh-login/releases/tag/v0.3.24>。
+
+**文档**：新增 `docs/issue-14-popup-login.md`（症状/复现矩阵/根因/修复/安全复核/升级注意）；
+README 两版 0.3.24 段落 + 兼容表 + 安全条目；`.claude/rules/api.md` 路由与 cookie 行、
+`modules.md` cookie 条目同步。升级后浏览器里已存的 Strict cookie 需正常重新登录一次才会换成
+Lax（cookie 属性写入时固定）。
+
+## 2026-12-09 (scheduled watch) — no new DSH release after 0.2.3-alpha.4; 0.3.23 stays current; wire 316 and 25/325 re-verified; no adaptation, no publish
+
+- Trigger: scheduled `0 12 * * *` Asia/Shanghai watch (ran `2026-12-09T04:00:01.521Z` / `12:00:01 +0800`).
+- Detection (git, npm, GitHub — all unchanged since the 12-05 alpha.4 release):
+  - Git: `git ls-remote origin refs/heads/master` = **`da0d984253`** — still the alpha.4 tag commit,
+    **0 commits past the tag**; 46 remote tag refs, the newest is **`dsh-v0.2.3-alpha.4`** →
+    `da0d9842537f4ce472691d53ad9467eaa5a0b0a8` (no `v0.2.4-*` / `v0.3-*` / alpha.5 tag). Local
+    checkout is `git describe --exact-match` **`dsh-v0.2.3-alpha.4`** (`package.json` 0.2.3-alpha.4);
+    its worktree carries pre-existing `M CLAUDE.md` / `?? bz.md`, untouched by this run.
+  - npm: `@deepseek-ai/dsh` `alpha` = **0.2.3-alpha.4**; `latest` = `next` = **0.2.2-rc.5**; the published
+    version list ends at alpha.4 (`@deepseek-ai/dsh-web-frontend` identical). `@islibaodong/dsh-login`
+    `latest` = **0.3.23**.
+  - GitHub releases API: newest **`dsh-v0.2.3-alpha.4`** (prerelease, published `2026-12-05T14:16:33Z`).
+  - dsh-login repo: local `master` == `origin/master` == **`117febc`** (the 12-08 watch commit), working
+    tree clean; tag **`v0.3.23`** → `c388261`.
+- **Local runtime**: the dev GUI at **127.0.0.1:3080** is PID **29672**, `node --import tsx/esm
+  apps/cli/src/bin.ts web` from this checkout (DSH 0.2.3-alpha.4 tree). It serves **core auth, not this
+  plugin**: `/` → **401**, `/login` → **404**; the `web` profile lists `@islibaodong/dsh-login`
+  **0.3.22** as a dependency (installed copy 0.3.22) but has **no login bundle/patch row** (the
+  `desktop` profile still pins **0.3.12**). So 3080 is not evidence for the plugin seams — the
+  compatibility evidence below is the suite, the dump and the fixture.
+- Drift radar: `node scripts/dump-wire-surface.mjs --checkout E:\code\deepseek-harness --version
+  0.2.3-alpha.4` → **316 methods**, fixture **byte-identical** (`git diff` empty right after the dump;
+  SHA-256 `B3E39F8B…6B61`), so the vendored classification still matches the tag exactly
+  (`added []` / `removed []`). Buckets stay **151 user / 164 admin / 1 host-internal**, pinned by
+  `tests/wire-surface.spec.ts:74-76,83`.
+- Verification: `vitest run` **25 files / 325 tests green**, exit 0, Node **24.22.3**
+  (`D:\NVM\nvm\v24.22.3`), started 2026-12-09 12:01:32 +0800 (8.90 s); `verify:imports` **30/30 ok**;
+  `npm run build` green and **`dist/` byte-clean** (`git status` empty).
+- Multi-user / RBAC: unchanged at alpha.4 (still the newest tree). Narrow case-insensitive grep
+  `multi.?user|role.?based|\bRBAC\b` over `packages apps` = **exactly 2 informational hits**
+  (`packages/api/remote-access/README.md:2` — method-level policy for **non-owner** Peers, and NSIS
+  `initMultiUser` at `apps/desktop/scripts/windows-directory-installer.mjs:109`); `PrincipalMap` still
+  declares **owner only** (`packages/typert/protocol/src/types.ts:455`, entry at `:457`). No account
+  store, login, role field or identity UI. Whole-UI role gating stays **feasible in-plugin and already
+  shipped** as the binary `uiRoleGate` (package-granularity deny-list on the served `__DSH_BOOT__`
+  graph; presentation-only, the `/api` allow-list is the real boundary). Arbitrary named roles still
+  need the five items in `docs/role-based-ui-gating.md` §2 (≈1–2 days); upstream still mints no
+  non-owner principal beyond LiveShare `share-viewer`.
+- README / README.zh.md verified current (**0.3.23 / alpha.4 / 25 files 325 tests / wire 316 /
+  151-164-1**) — no edit. `docs/role-based-ui-gating.md` gets the 2026-12-09 re-check entry and a
+  refreshed header date.
+- **Conclusion: no new DSH version after 0.2.3-alpha.4 (already adapted + released as 0.3.23) →
+  no adaptation, no version bump, no npm publish (`.env` token untouched). Docs-only commit.**
+
+## 2026-12-08 (scheduled watch) — no new DSH release after 0.2.3-alpha.4; 0.3.23 stays current; wire 316 and 25/325 re-verified; no adaptation, no publish
+
+- Trigger: scheduled `0 12 * * *` Asia/Shanghai watch (ran `2026-12-08T04:00:00.010Z` / `12:00:00 +0800`).
+- Detection (git, npm, GitHub — all unchanged since the 12-05 alpha.4 release):
+  - Git: `git ls-remote origin refs/heads/master` = **`da0d984253`** — still the alpha.4 tag commit,
+    **0 commits past the tag**; the remote tag list ends at **`dsh-v0.2.3-alpha.4`** →
+    `da0d9842537f4ce472691d53ad9467eaa5a0b0a8`. Local checkout is detached at that tag (`package.json`
+    0.2.3-alpha.4); its worktree carries pre-existing `M CLAUDE.md` / `?? bz.md`, untouched by this run.
+  - npm: `@deepseek-ai/dsh` `alpha` = **0.2.3-alpha.4**; `latest` = `next` = **0.2.2-rc.5**; the published
+    version list ends at alpha.4. `@islibaodong/dsh-login` `latest` = **0.3.23** (published 2026-12-07).
+  - GitHub releases API: newest **`dsh-v0.2.3-alpha.4`** (prerelease, published `2026-12-05T14:16:33Z`).
+  - dsh-login repo: local `master` == `origin/master` == **`c1e8ff2`**, working tree clean; tag
+    **`v0.3.23`** → `c388261`.
+- **Local runtime**: the dev GUI at **127.0.0.1:3080** is PID **29672**, `node --import tsx/esm
+  apps/cli/src/bin.ts web` from this checkout (DSH 0.2.3-alpha.4 tree). It serves **core auth, not this
+  plugin**: `/` → **401**, `/login` → **404**, anonymous `/api/auth/capabilities` → **401**; the `web`
+  profile lists `@islibaodong/dsh-login` 0.3.22 as a dependency but has **no login bundle/patch row**
+  (the `desktop` profile still pins **0.3.12**). So 3080 is not evidence for the plugin seams — the
+  compatibility evidence below is the suite, the dump and the fixture.
+- Drift radar: `node scripts/dump-wire-surface.mjs --checkout E:\code\deepseek-harness --version
+  0.2.3-alpha.4` → **316 methods**, fixture **byte-identical** (`git diff` empty after the dump;
+  SHA-256 `B3E39F8B…6B61`), so the vendored classification still matches the tag exactly
+  (`added []` / `removed []`). Buckets stay **151 user / 164 admin / 1 host-internal**, pinned by
+  `tests/wire-surface.spec.ts:74-76,83`.
+- Verification: `vitest run` **25 files / 325 tests green**, exit 0, Node **24.22.3**
+  (`D:\NVM\nvm\v24.22.3`), started 2026-12-08 12:02:47 +0800 (6.63 s); `verify:imports` **30/30 ok**;
+  `npm run build` green and **`dist/` byte-clean** (`git status` empty).
+- Multi-user / RBAC: unchanged at alpha.4 (the newest tree). Narrow grep
+  `multi.?user|multiuser|role.?based|\bRBAC\b` over `packages apps` = **exactly 2 informational hits**
+  (`packages/api/remote-access/README.md:2`, NSIS `initMultiUser` at
+  `apps/desktop/scripts/windows-directory-installer.mjs:109`); `PrincipalMap` still declares
+  **owner only** (`packages/typert/protocol/src/types.ts:455`, entry at `:457`). No account store,
+  login, role field or identity UI. Whole-UI role gating stays **feasible in-plugin and already
+  shipped** as the binary `uiRoleGate` (package-granularity deny-list on the served `__DSH_BOOT__`
+  graph; presentation-only, the `/api` allow-list is the real boundary). Arbitrary named roles still
+  need the five items in `docs/role-based-ui-gating.md` §2 (≈1–2 days); upstream still mints no
+  non-owner principal beyond LiveShare `share-viewer`.
+- README / README.zh.md verified current (**0.3.23 / alpha.4 / 25 files 325 tests / wire 316 /
+  151-164-1**) — no edit. `docs/role-based-ui-gating.md` gets the 2026-12-08 re-check entry and a
+  refreshed header date.
+- **Conclusion: no new DSH version after 0.2.3-alpha.4 (already adapted + released as 0.3.23) →
+  no adaptation, no version bump, no npm publish (`.env` token untouched). Docs-only commit.**
+
+## 2026-12-07 — DSH 0.2.3-alpha.4 发布；适配并发布 dsh-login 0.3.23（线面 299 → 316，151/164/1；五个 session.* 退役，宿主级模型默认写入收归 admin）
+
+- **检测**：本地 `E:\code\deepseek-harness` 处于 tag **`dsh-v0.2.3-alpha.4`** → `da0d9842537f4ce472691d53ad9467eaa5a0b0a8`（提交时间 **2026-12-05 20:54:56 +0800**，Merge PR #9900）；距上一 tag **`dsh-v0.2.3-alpha.3`** → `841f76d3c5` 共 **737 个提交**。npm **`alpha` = 0.2.3-alpha.4**，`latest`/`next` = 0.2.2-rc.5；`@deepseek-ai/dsh-web-frontend` alpha 同步。Node 下限不变：`^24.22.3 || >=26.13.1`。可从 npm 启动（下方实测）。
+- **线面**：用主 checkout 已构建的 `typert.remote-client.d.ts` 重新 dump，fixture `dshVersion` = 0.2.3-alpha.4，**316 methods**。**+22 / −5**：
+  - user 新增 7：`environmentOption.state|setSelection|clearSelection|listDirectories`（Session 级）、`sidechat.fork`（只 fork 调用者自己的 Session）、`models.catalog`（只读模型目录）、`workspace.archiveAllSessions`（按 workspaceId 归属）。
+  - admin 新增 15：`desktopFiles.applications|canOpen|open`（宿主路径/启动应用，上游不按 Peer 绑定）、`imConnector.*` 7 个（实例级机器人注册表/密钥）、`sessionAutoResume.decide|watch`（暴露/操作所有中断会话）、`models.initializeDefaultModel`（**宿主级默认模型**）、`cuaAccess.setSystemInputBlocked|systemInputConfiguration`（宿主输入控制）。
+  - 移除 5：`session.initializeDefaultModel`、`session.modelCatalog`、`session.openWorkspacePath`、`session.canOpenWorkspacePath`、`session.workspacePathApplications`。
+  - 桶：**151 user / 164 admin / 1 host-internal**（151 = 149 − 5 + 7；164 = 149 + 15）。
+- **安全要点**：alpha.3 曾把 `session.initializeDefaultModel` 按 user 放行，它写的是 `ctx.agentDefaultModel.saveSelection(...)` 的宿主级默认，所有未配置模型的新 Session 都继承；alpha.4 换名为 `models.initializeDefaultModel` 后必须收归 admin。`desktopFiles.*` 的 canonical-path 校验不绑定主体，`open` 还能拉起宿主应用；`imConnector.*` 是实例级注册表；`sessionAutoResume.watch` 会流出全部中断会话的 id/标题——四者均只能 admin。
+- **适配**：`package.json` **0.3.23**；devDeps `^0.2.3-alpha.4`，cordis **4.2.0-alpha.3**、schemastery **3.20.0-alpha.3**、loader/include `~1.2.0-alpha.3`；依赖 `@deepseek-ai/dsh ^0.2.3-alpha.4`（peer 范围不变，已覆盖 alpha.4）。`src/lib/api-filter.ts` 按 alpha.4 重切并补注释；`tests/wire-surface.spec.ts` 钉 **151/164/1 of 316**，issue-#4 断言改用 `models.catalog`；`tests/api-bridge-auth.spec.ts` 同步；`tests/fixtures/wire-surface.json` 更新。`dist/index.js`（139,833 bytes）与 map 重建，`dist/client.js` **字节不变**（51,830 bytes），客户端半边零改动。
+- **验证**：全量 **25 files / 325 tests green**（Node 24.22.3）；legacy `tests/runner.mjs` **40 passed**；`verify:imports` **30/30 ok**；`npm run build` 通过。真实 npm alpha.4 运行时（scratch `DSH_HOME`，端口 **52137**）：`/` → **302 `/login`**、`/index.html` 302、`/login` 200、`/?token=bogus` 401、匿名 `GET /api/auth/capabilities` 401；owner 能力 **315 / 58 / 17**，alice **151 / 34 / 1**，alice 管理路由 **403**，owner − alice = **164**。客户端引导图两端均 **91 entries / 3 batches**、rev `cc17289bc1ac`、release 0.2.3-alpha.4；登录 entry 仍 `immediately` 注入，bundle 200（51,909 bytes）；合成的 `@linxin666/dsh-client-ui-plugin-manager` 条目被 `filterBootGraph` 移除且 91/3 保持，`applyUiGate(html)` 复解析同图；alice 图中无 `@linxin666/*`。
+- **多用户**：alpha.4 仍**无原生多用户**——`packages/typert/protocol/src/types.ts:457` 只有 `owner`，`multi.?user|multiuser|role.?based|RBAC` 全仓仅 **2** 条说明性命中；所有 dsh-login 用户仍是 owner Peer。alpha.4 新面（desktopFiles / imConnector / sessionAutoResume）全是宿主级，进一步印证 owner-Peer 假设。整 UI 角色门仍可按包粒度实现（91 条目实时图验证通过），任意角色扩展约 **1–2 天**、仅展示层，安全边界仍是 `/api` 白名单。
+- **文档**：新增 `docs/adapt-dsh-0.2.3-alpha.4.md`；README.md / README.zh.md 更新当前版本、兼容表、上游多用户观察、线面数量、Node 版本与项目树；`CLAUDE.md` 线面桶更新；`docs/role-based-ui-gating.md` 追加 **2026-12-07** 复验记录。
+- **发布**：`@islibaodong/dsh-login@0.3.23` 已发布，npm `latest`（发布时刻 **2026-12-07T08:08:44Z**，shasum `762ebf…`，即实测的同一 tarball）；源码提交 **`c388261`**，tag **`v0.3.23`** 已推送。
+
+## 2026-12-07 — 源码分层重构：31 个平铺 src 文件归入 6 个层目录（行为零变更，未发版）
+
+**起因**：`src/` 的 31 个文件全部平铺在同一层，除 `index.ts` 外看不出依赖方向；维护者要求「重新对仓库代码进行分层分包」。
+
+**范围**：单包内部分层——不拆 npm workspace、不改包边界、不提升版本、不发布；客户端半边保持单文件，只移动位置。
+
+**层级**（依赖方向 `lib ← state ← policy ← seam ← http ← index`；按现有 import 图逐条核对，无反向边、无环）：
+- `src/lib/`（纯工具）：`auth`、`http-json`、`serve-static`、`api-filter`、`raw-routes`、`boolean-setting`
+- `src/state/`（存储）：`session`、`users`、`ownership`、`hosts`、`workspace-setting`、`provision`
+- `src/policy/`（决策函数）：`capabilities`、`remote-guard`、`ui-gate`、`bridge-list-filter`
+- `src/seam/`（强制 seam）：`api-bridge-auth`、`dispatch-guard`、`web-auth`、`host-session-access`、`gateway`、`root-route`、`web-runtime`、`remote-web-ui-compat`、`glue`
+- `src/http/`（插件自有路由）：`login-api`、`admin-api`、`login-page`
+- `src/client/`：`settings-panel.client.js`（不拆分）
+- 根目录：`index.ts`、`config.ts`
+
+**改动**（逻辑零改动）：
+- 31 个文件 `git mv` 到上述目录；`src/` 与 `tests/` 共 **119 处**相对 import 按新位置重写（保留显式 `.ts` 后缀）。
+- `scripts/build-client.mjs` 的源路径 → `src/client/settings-panel.client.js`（含头注释）；`scripts/verify-imports.mjs` 改为**递归**遍历 `src/**/*.ts`（去掉已无意义的 `connection.ts` 排除），现输出 30 个模块 `ok`。
+- `tests/runner.mjs`（CI 的旧单测冒烟）三处 `../src/*` 改为分层路径；`tests/settings-panel.client.spec.ts` 的源文件字面路径同步。
+- 文档路径同步：README.md / README.zh.md（项目结构树重写为分层树 + 依赖方向说明）、CLAUDE.md、`.claude/rules/{architecture,modules,api,gotchas}.md`、`docs/{compose-guard,issue-13-upload-403,role-based-ui-gating}.md`。历史记录保持原样（本 changelog、`docs/adapt-*.md`、`src/connection.ts` 一类旧路径）。
+- `package.json` 无需改动：`files: ["src"]` 自动带上子目录，`exports: {"./src/*": "./src/*"}` 是通配子路径。
+
+**验证**：`vitest run` **25 files / 325 tests green**（与重构前基线一致，Node 24.22.3）；`verify:imports` 30/30 ok；`npm run build` 通过；`dist/client.js` SHA-256 与重构前**完全相同**（`04ca03c1…`），`dist/index.js` 与 `.map` 仅 esbuild 模块路径注释 / `sources` 变化（31 行纯路径 diff）。
+
+**未做**：无版本号变更、无 npm 发布、无行为变化。
+
+## 2026-12-05 (scheduled watch) — no new DSH release after 0.2.3-alpha.3; 0.3.22 stays current; wire 299 and 25/325 re-verified; no adaptation, no publish
+
+- Trigger: scheduled `0 12 * * *` Asia/Shanghai watch (ran `2026-12-05T04:00:01.341Z` / `12:00:01 +0800`).
+- Detection (three channels, all unchanged since the 11-28 alpha.3 release):
+  - Git: `git ls-remote origin refs/heads/master` = **`841f76d3c5`** — still the alpha.3 tag commit,
+    **0 commits past the tag**; the remote tag list ends at **`dsh-v0.2.3-alpha.3`** → `841f76d3c5`.
+    Local checkout remains detached at **`dsh-v0.2.3-alpha.2`** → `4b399c39a6`; the alpha.3 worktree
+    `E:\code\deepseek-harness-wt-023a1` is still `841f76d3c5` (`package.json` version `0.2.3-alpha.3`).
+  - npm: `@deepseek-ai/dsh` `alpha` = **0.2.3-alpha.3**; `latest` = `next` = **0.2.2-rc.5**.
+    `@islibaodong/dsh-login` `latest` = **0.3.22**.
+  - GitHub releases API (`deepseek-ai/deepseek-harness`): newest still **`dsh-v0.2.3-alpha.3`**
+    (prerelease, published `2026-11-28T12:36:49Z`).
+  - dsh-login repo: local `master` == `origin/master` == **`b11d6b9`**, working tree clean; newest
+    release tag **`v0.3.22`** → `326647b`.
+- **Local runtime unchanged** (alpha.2 dev tree): `E:\code\deepseek-harness` detached at
+  **`dsh-v0.2.3-alpha.2`**; the `dsh web` server at **127.0.0.1:3080** is PID **4284**; the shared
+  profile install carries `@deepseek-ai/dsh` **0.2.3-alpha.2** while `profiles/web` mounts this repo
+  as **`@islibaodong/dsh-login`** (`link:E:/code/dsh-login`). Live health: `/` → **302 `/login`**,
+  `/login` → **200**, anonymous `/api/auth/capabilities` and `/api/auth/me` → **401**.
+- Drift radar (alpha.3 worktree `E:\code\deepseek-harness-wt-023a1`, tag `841f76d3c5`):
+  `node scripts/dump-wire-surface.mjs --checkout … --version 0.2.3-alpha.3` → **299 methods**; the
+  regenerated `tests/fixtures/wire-surface.json` is **byte-identical** (SHA-256
+  `32A636D4…B9659DD`, fixture path git-clean), so the vendored classification still matches the tag
+  exactly (`added []` / `removed []`). Buckets stay **149 user / 149 admin / 1 host-internal**,
+  pinned by `tests/wire-surface.spec.ts:74-75,83`.
+- Verification: `vitest run` **25 files / 325 tests green**, exit 0, Node **24.22.3**
+  (`D:\NVM\nvm\v24.22.3`, PATH-prepended), started 2026-12-05 12:02:49 +0800 (6.95 s).
+- Multi-user / RBAC: unchanged at alpha.3 (no newer tree exists). Narrow grep (case-insensitive)
+  `multi.?user|multiuser|role.?based|\bRBAC\b` over `packages apps` = **exactly 2 informational hits**
+  — `packages/api/remote-access/README.md:2` (method-level policy for **non-owner** Peers) and the
+  NSIS `initMultiUser` macro at
+  `apps/desktop/scripts/windows-directory-installer.mjs:109`. `PrincipalMap` still declares
+  **owner only** (`packages/typert/protocol/src/types.ts:455`, entry at `:457`); the only production
+  augmentation remains LiveShare `share-viewer`
+  (`packages/experimental/liveshare/src/host/viewer-principal.ts:19`). No account store, login, role
+  field or identity UI. Whole-UI role gating stays **feasible in-plugin and already shipped**
+  (`uiRoleGate`, package-level deny-list on the served `__DSH_BOOT__` graph; presentation-only, the
+  `/api` allow-list is the real boundary). Generalising the binary admin/ordinary gate to arbitrary
+  roles still needs the five items in `docs/role-based-ui-gating.md` §2 (≈1–2 days: role field,
+  per-role plugin policy, per-role wire policy, role editor, one shared `rolePolicy.ts`); graduating
+  to upstream **resource-level** policy still needs a non-owner principal kind minted at Peer
+  creation — an upstream change.
+- README / README.zh.md verified current (**0.3.22 / alpha.3 / 25 files 325 tests / wire 299 /
+  149-149-1**) — no edit needed, since nothing changed and nothing was released.
+- **Conclusion: no new DSH version after 0.2.3-alpha.3 (already adapted + released as 0.3.22) →
+  no adaptation, no version bump, no npm publish (`.env` token untouched). Docs-only commit (this
+  entry + the 2026-12-05 role-gating re-check).**
+
 ## 0.3.22 (2026-12-04) — 发布 issue #13 修复：raw 上传路由按 sessionId 归属放行
 
 **起因**：[issue #13](https://github.com/islibaodong/dsh-login/issues/13) 普通用户上传文件 403。
@@ -3713,3 +4042,202 @@ a1db200 chore: ignore tooling config and scratch files
 87920be chore: gitignore npm artifacts (env + recovery codes); record 0.2.0 publish
 31feecd chore(release): 0.2.0 — retarget peerDependencies to DSH >= 0.1.5-alpha.1
 ```
+
+### Session ended at 10:47
+
+**Git diff:**
+```
+ .claude/rules/changelog.md | 2 ++
+ 1 file changed, 2 insertions(+)
+```
+
+**Recent commits:**
+```
+c6a59a1 docs(watch): record the 2026-12-05 check - no new DSH release after alpha.3; 0.3.22 current; wire 299 re-verified; no adaptation, no publish
+b11d6b9 fix(build): normalize sourcemap sourcesContent to LF so CI bundle check is platform-neutral
+326647b release: 0.3.22 - fix issue #13: raw upload route gated by session ownership
+75d124b docs(watch): record the 2026-12-03 check - no new DSH release after alpha.3; 0.3.21 current; wire 299 re-verified; no adaptation, no publish
+c8aedae docs(watch): record the 2026-12-02 check - no new DSH release after alpha.3; 0.3.21 current; wire 299 re-verified; no adaptation, no publish
+```
+
+### Session ended at 11:50
+
+**Git diff:**
+```
+ .claude/rules/changelog.md | 19 +++++++++++++++++++
+ 1 file changed, 19 insertions(+)
+```
+
+**Recent commits:**
+```
+c6a59a1 docs(watch): record the 2026-12-05 check - no new DSH release after alpha.3; 0.3.22 current; wire 299 re-verified; no adaptation, no publish
+b11d6b9 fix(build): normalize sourcemap sourcesContent to LF so CI bundle check is platform-neutral
+326647b release: 0.3.22 - fix issue #13: raw upload route gated by session ownership
+75d124b docs(watch): record the 2026-12-03 check - no new DSH release after alpha.3; 0.3.21 current; wire 299 re-verified; no adaptation, no publish
+c8aedae docs(watch): record the 2026-12-02 check - no new DSH release after alpha.3; 0.3.21 current; wire 299 re-verified; no adaptation, no publish
+```
+
+### Session ended at 14:53
+
+**Git diff:**
+```
+ .claude/rules/api.md                      |  6 +++---
+ .claude/rules/architecture.md             | 11 +++++++----
+ .claude/rules/changelog.md                | 62 ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+ .claude/rules/gotchas.md                  | 10 +++++-----
+ .claude/rules/modules.md                  | 41 ++++++++++++++++++++++-------------------
+ README.md                                 | 80 +++++++++++++++++++++++++++++++++++++++++++++-----------------------------------
+ README.zh.md                              | 83 ++++++++++++++++++++++++++++++++++++++++++++++-------------------------------------
+ dist/index.js                             | 58 +++++++++++++++++++++++++++++-----------------------------
+ dist/index.js.map                         |  4 ++--
+ docs/compose-guard.md                     |  6 +++---
+ docs/issue-13-upload-403.md               | 10 +++++-----
+ docs/role-based-ui-gating.md              | 52 ++++++++++++++++++++++++++--------------------------
+ scripts/build-client.mjs                  |  4 ++--
+ scripts/verify-imports.mjs                | 23 +++++++++++++++++------
+ src/{ => client}/settings-panel.client.js |  0
+ src/{ => http}/admin-api.ts               | 20 ++++++++++----------
+ src/{ => http}/login-api.ts               | 10 +++++-----
+ src/{ => http}/login-page.ts              |  0
+ src/index.ts                              | 52 ++++++++++++++++++++++++++--------------------------
+ src/{ => lib}/api-filter.ts               |  0
+ src/{ => lib}/auth.ts                     |  0
+ src/{ => lib}/boolean-setting.ts          |  0
+ src/{ => lib}/http-json.ts                |  0
+ src/{ => lib}/raw-routes.ts               |  0
+ src/{ => lib}/serve-static.ts             |  0
+ src/{ => policy}/bridge-list-filter.ts    |  2 +-
+ src/{ => policy}/capabilities.ts          |  4 ++--
+ src/{ => policy}/remote-guard.ts          |  2 +-
+ src/{ => policy}/ui-gate.ts               |  0
+ src/{ => seam}/api-bridge-auth.ts         | 12 ++++++------
+ src/{ => seam}/dispatch-guard.ts          | 14 +++++++-------
+ src/{ => seam}/gateway.ts                 | 10 +++++-----
+ src/{ => seam}/glue.ts                    |  4 ++--
+ src/{ => seam}/host-session-access.ts     |  6 +++---
+ src/{ => seam}/remote-web-ui-compat.ts    |  0
+ src/{ => seam}/root-route.ts              |  0
+ src/{ => seam}/web-auth.ts                |  4 ++--
+ src/{ => seam}/web-runtime.ts             |  0
+ src/{ => state}/hosts.ts                  |  0
+ src/{ => state}/ownership.ts              |  0
+ src/{ => state}/provision.ts              |  0
+ src/{ => state}/session.ts                |  0
+ src/{ => state}/users.ts                  |  0
+ src/{ => state}/workspace-setting.ts      |  2 +-
+ tests/admin-api.spec.ts                   | 14 +++++++-------
+ tests/api-bridge-auth.spec.ts             |  6 +++---
+ tests/auth.spec.ts                        |  2 +-
+ tests/capabilities.spec.ts                |  4 ++--
+ tests/dispatch-guard.spec.ts              | 10 +++++-----
+ tests/gateway.spec.ts                     |  4 ++--
+ tests/hosts.spec.ts                       |  2 +-
+ tests/login-api.spec.ts                   | 10 +++++-----
+ tests/login-page.spec.ts                  |  2 +-
+ tests/ownership.spec.ts                   |  2 +-
+ tests/provision.spec.ts                   |  4 ++--
+ tests/raw-routes.spec.ts                  |  6 +++---
+ tests/remote-guard.spec.ts                |  2 +-
+ tests/remote-web-ui-compat.spec.ts        |  2 +-
+ tests/root-route.spec.ts                  |  2 +-
+ tests/runner.mjs                          |  6 +++---
+ tests/session.spec.ts                     |  2 +-
+ tests/settings-panel.client.spec.ts       |  4 ++--
+ tests/ui-gate.spec.ts                     |  8 ++++----
+ tests/users.spec.ts                       |  2 +-
+ tests/web-auth.spec.ts                    |  6 +++---
+ tests/web-runtime.spec.ts                 |  2 +-
+ tests/wire-surface.spec.ts                |  2 +-
+ tests/workspace-setting.spec.ts           |  2 +-
+ 68 files changed, 398 insertions(+), 300 deletions(-)
+```
+
+**Recent commits:**
+```
+c6a59a1 docs(watch): record the 2026-12-05 check - no new DSH release after alpha.3; 0.3.22 current; wire 299 re-verified; no adaptation, no publish
+b11d6b9 fix(build): normalize sourcemap sourcesContent to LF so CI bundle check is platform-neutral
+326647b release: 0.3.22 - fix issue #13: raw upload route gated by session ownership
+75d124b docs(watch): record the 2026-12-03 check - no new DSH release after alpha.3; 0.3.21 current; wire 299 re-verified; no adaptation, no publish
+c8aedae docs(watch): record the 2026-12-02 check - no new DSH release after alpha.3; 0.3.21 current; wire 299 re-verified; no adaptation, no publish
+```
+
+### Session ended at 14:55
+
+**Git diff:**
+```
+ .claude/rules/changelog.md | 2 ++
+ 1 file changed, 2 insertions(+)
+```
+
+**Recent commits:**
+```
+3427741 refactor(src): layer src into lib/state/policy/seam/http/client
+c6a59a1 docs(watch): record the 2026-12-05 check - no new DSH release after alpha.3; 0.3.22 current; wire 299 re-verified; no adaptation, no publish
+b11d6b9 fix(build): normalize sourcemap sourcesContent to LF so CI bundle check is platform-neutral
+326647b release: 0.3.22 - fix issue #13: raw upload route gated by session ownership
+75d124b docs(watch): record the 2026-12-03 check - no new DSH release after alpha.3; 0.3.21 current; wire 299 re-verified; no adaptation, no publish
+```
+## 2026-12-12 (scheduled watch) — DSH 0.3.0-alpha.1 发布；适配并发布 dsh-login 0.3.25（线面 316 → 341，161/179/1；+25/−0，四个新命名空间）
+
+- **检测**：本地 `E:\code\deepseek-harness` 的 HEAD 已切到 tag **`dsh-v0.3.0-alpha.1`** →
+  `741a7ae1a55f760398cf93ae3fd9dbd97cb07e90`（**2026-12-11 20:59:15 +0800**，Merge PR #10340）；距上一 tag
+  **`dsh-v0.2.3-alpha.4`** → `da0d9842537f4ce472691d53ad9467eaa5a0b0a8` 共改动 **3,010 个文件 / +128,110 −29,766**。
+  npm 官方 registry `alpha` = **0.3.0-alpha.1**（发布 `2026-12-11T14:07:07.898Z`），`latest`/`next` 仍是
+  **0.2.2-rc.5**；Node 下限不变 `^24.22.3 || >=26.13.1`。新增 **10 个包**（device-hub、app-cast、slot-inspector、
+  rewind、两个 context 包、host-environment 等），可从 npm 直接启动（下端实测）。
+- **线面**：重新 dump，fixture `dshVersion` = 0.3.0-alpha.1，**316 → 341 methods**（**+25 / −0**，旧方法全保留）。
+  **四个新命名空间**：`appCast`、`deviceHub`、`execHostOption`、`rewind`。
+  - user 新增 10：`rewind.rewind`（把对话回退到某个检查点（用户自己的会话））、`sidechat.archiveUnused`（清理自己的
+    side chat）、`terminal.handBack`（把用户已拥有的终端交还）、`execHostOption.state|setSelection|clearSelection|listDirectories`
+    （0.3.0-alpha.1 把 `environmentOption.*` 重命名成它，旧别名仍在线上；四个方法都以 Session 为第一线上参数）、
+    `deviceHub.presence|reportBrowserDetails|reportRecognition`（**调用者自己**那个浏览器登录的注册/详情/识别证据。
+    `presence` 的载荷就是调用者自己的 `DevicePresence { hostId, recognition }`，两个 `report*` 只写调用方登录的那一行）。
+  - admin 新增 15：`agentPresets.composed`（**组合**所有 agent presets，部署级）、`cuaAccess.previewAvailable|sessionApps|sessionAppIcon`
+    （CUA 应用清单/预览；后两个按**任意** `sessionId` 取某会话的应用与图标，不绑定归属）、`appCast.dismiss|events|retry`
+    （按任意 Session 流的投送事件 + 按 visit id 的 dismiss/retry）、`deviceHub.list|requestLogout`（**全设备**目录 + 管理员强制下线）、
+    `liveshareShares.removeSessions|setPrimarySession`（改一个**不属于**调用者的分享的会话集/主会话）、
+    `forgePanel.providerHosts|reviewChangeState`（宿主 forge 提供方凭据 + 按任意 review id 写评审状态）、
+    `connectors.importServers|scanImports`（从 settings JSON / 某编辑器 MCP 配置**导入**服务器定义）。
+  - 桶：**161 user / 179 admin / 1 host-internal**（161 = 151 + 10；179 = 164 + 15）。
+- **安全要点**：`execHostOption.*` 只是 `environmentOption.*` 的重命名别名——同一形状、同一条「Gateway 解析 Session、
+  所有权守卫检查」保证，因此按 user 放行与 alpha.4 一致；`deviceHub` 的 user 半边严格是**调用者自己**的浏览器注册
+  （没有第二个设备可寻址），目录读取与强制下线留在 admin；`cuaAccess` 的三个新方法按任意 `sessionId` 取会话应用/图标、
+  `appCast.events` 按任意 Session 流投送事件、`liveshareShares.removeSessions`/`setPrimarySession` 改他人分享、
+  `forgePanel.providerHosts` 持宿主 forge 凭据、`connectors.importServers`/`scanImports` 读宿主配置——全部 admin。
+- **适配**：`package.json` **0.3.25**；devDeps 全部 `^0.3.0-alpha.1`（cordis/schemastery/loader/include 升到
+  `4.2.0-alpha.4`/`3.20.0-alpha.4`/`1.2.0-alpha.4`）；依赖 `@deepseek-ai/dsh ^0.3.0-alpha.1`；peer 范围每条追加
+  `>=0.3.0-alpha.1 <0.4.0-0` 分支（预发布版本不会被旧范围匹配，见 PUBLISHING.md §4）。`src/lib/api-filter.ts`
+  `WIRE_SURFACE_DSH_VERSION = '0.3.0-alpha.1'` 并按新线面重切（user 段新增 `execHostOption`/`deviceHub`/`rewind`/`handBack`/`archiveUnused`，
+  admin 段新增 15 个并补注释）；`tests/wire-surface.spec.ts` 钉 **161 / 179 / 1 of 341**；`tests/fixtures/wire-surface.json`
+  更新为 341。`dist/index.js` 与 map 重建，`dist/client.js` **字节不变**（51,830 B）——客户端半边零改动。
+- **验证**：全量 **25 files / 326 tests green**（Node 24.22.3；PATH 默认的 24.20.0 低于引擎下限）；`verify:imports`
+  **30/30 ok**；legacy `tests/runner.mjs` **40 passed**；`npm run build` 通过且 `dist/` 与提交一致。
+  **真实 npm alpha.1 运行时**（打包 tarball 装进临时 `DSH_HOME`、真 `dsh web`、端口 3999）：`/` → **302 `/login`**、
+  `/login` **200**、匿名 `GET /api/auth/me` 与 `GET /api/auth/capabilities` **401**；owner 能力 **340 / 62 / 17**
+  （340 = 341 − 1 host-internal），alice **161 / 37 / 1**（= 全部 user 桶），alice 对墙未放行的线方法（POST
+  `/api/pluginManager/…`）得 **403**；登录 bundle **200**（50,475 B），两种角色客户端图同为 **94 条目 / 3 batches**。
+- **多用户**：alpha.1 仍**无原生账号模型**——`multi.?user` 全 tag 只剩 **1** 处命中（NSIS `initMultiUser`
+  安装器宏），`role.?based|rbac|principal.*role` 扫出 **13** 处文档命中；`PrincipalMap` 基表仍只有 `owner`
+  （`packages/typert/protocol/src/types.ts:455-461`）。新变化是上游包开始**生产性地用**这条 seam：LiveShare 用
+  声明合并加出 `share-viewer` 主体（`packages/experimental/liveshare/src/host/viewer-principal.ts:17-19`）并经
+  `remoteAccess.registerPolicy`（`share-host.ts:344`）注册策略；`device-hub` 管的是**设备**（`LogoutMode = 'none' | 'revoke'`），
+  不是人。dsh-login 仍是账号/认证层，每个账号仍是 owner Peer。
+- **文档**：新增 `docs/adapt-dsh-0.3.0-alpha.1.md`（检测/变更/线面 25 方法表/适配/实测/多用户/发布）；README.md 与
+  README.zh.md 更新当前版本、0.3.25 段落、兼容表行、上游多用户观察（补 Liveshare/device-hub 证据）、线面数量；
+  `CLAUDE.md` 线面桶与 DSH 版本、Node 版本注释；`docs/role-based-ui-gating.md` 追加 2026-12-12 复验段。
+- **发布**：`@islibaodong/dsh-login@0.3.25` 已发布到官方 registry（`2026-12-12T04:46:15Z` / 12:46:15 +0800，
+  shasum `85bbdfa7ff028a315bcde6897dd3ac26d14b7c55`，41 files，295.2 kB tarball，`latest` 已指向 0.3.25）。
+  源码提交 **`e75448e`**，tag **`v0.3.25`** 已推送，CI **48932696665** success；GitHub release
+  <https://github.com/islibaodong/dsh-login/releases/tag/v0.3.25>。
+## 2026-12-12 — 重发 dsh-login 0.3.26：修正 0.3.25 tarball 内 README 的两个 deviceHub 方法名（代码零变更）
+
+- **背景**：0.3.25 发布后才核对 `src/lib/api-filter.ts` 的真实 diff，发现仓库 README 里 0.3.25 段落的
+  user 新增项写成了 `deviceHub.snapshot`/`rename`/`revoke`/`logout`，实际 user 半边是
+  `deviceHub.presence`、`reportBrowserDetails`、`reportRecognition`（`snapshot`/`rename`/`revoke`/`logout`
+  并不存在；`deviceHub.list`/`requestLogout` 才是 admin 半边）。仓库内已改正，但 0.3.25 的 npm tarball
+  里打的仍是旧文案（`files` 含 README.md / README.zh.md），而 npm 版本不可覆盖。
+- **变更**：仅 `README.md` / `README.zh.md` 的文案与 `package.json` / `package-lock.json` 的版本号
+  （**0.3.25 → 0.3.26**）；`src/`、`dist/`、fixture、测试**零改动**，因此 `dist` 与 0.3.25 逐字节相同。
+- **验证**：全量 **25 files / 326 tests green**（Node 24.22.3）、`verify:imports` 30/30、`npm run build`
+  后 `dist/` 干净（`git diff -- dist/` 为空）。
+- **发布**：`@islibaodong/dsh-login@0.3.26`，shasum 与 tag 见下（本轮记录）。

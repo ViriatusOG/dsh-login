@@ -11,7 +11,7 @@
  * not here.
  */
 
-import pkg from '../package.json' with { type: 'json' }
+import pkg from '../../package.json' with { type: 'json' }
 
 /** Shown in the loaded badge and the phone pill so admins can tell builds apart. */
 const VERSION = `v${pkg.version}`

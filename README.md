@@ -89,7 +89,7 @@ Enter the current password plus the new one twice. The server verifies the curre
 
 ## Keeping up with upstream
 
-Versions are upstream's plus `-en.N` (this one is `0.5.0-en.1`, tracking upstream **0.3.18** — the last upstream release pinned to DSH 0.2.2-rc.5; upstream 0.3.19+ adapt to the 0.2.3-alpha line and are deliberately not merged until the server runs one of those). For a new upstream release:
+Versions are upstream's plus `-en.N` (this one is `0.6.0-en.1`, tracking upstream **0.3.26** — the upstream line compatible with DSH 0.3.0; the earlier rc.5-pinned base was 0.3.18, and upstream 0.3.19–0.3.25 bridged it across the 0.2.3-alpha line). For a new upstream release:
 
 1. Merge upstream into `master`.
 2. If `src/login-page.ts` changed, re-apply the English text.

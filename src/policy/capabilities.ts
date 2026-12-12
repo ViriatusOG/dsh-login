@@ -29,8 +29,8 @@
  * restates "not here for you" in a form the browser does not treat as an
  * error.
  */
-import { ADMIN_ONLY_METHODS, USER_ALLOWED } from './api-filter.ts'
-import type { AuthUser } from './api-filter.ts'
+import { ADMIN_ONLY_METHODS, USER_ALLOWED } from '../lib/api-filter.ts'
+import type { AuthUser } from '../lib/api-filter.ts'
 
 /** Single-segment RpcMethodMap methods an ordinary user may call (physical layer). */
 export function userAllowedMethods(): string[] {
@@ -68,6 +68,9 @@ export const ADMIN_ONLY_TWO_SEGMENT_DOMAINS: ReadonlySet<string> = new Set([
   // index list its installs resolve against (mirrors remote-guard's
   // ADMIN_ONLY_NAMESPACES 'pluginMarket').
   'pluginMarket',
+  // DSH 0.2.3-alpha.3: the Connectors tab's custom MCP server registry is
+  // instance configuration (every Session's agent can reach the server).
+  'connectors',
 ])
 
 /**
